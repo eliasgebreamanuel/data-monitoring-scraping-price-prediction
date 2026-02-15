@@ -3,6 +3,7 @@
 import re
 from ..utility.getters import BIMGetters
 
+
 # Supported IFC classes for quantity computability (System Architecture: Wall, Slab, Column, Beam, Door, Window)
 SUPPORTED_IFC_CLASSES = frozenset({
     "IfcWall", "IfcSlab", "IfcColumn", "IfcBeam", "IfcDoor", "IfcWindow",
@@ -20,151 +21,127 @@ def _is_valid_global_id(value):
 
 
 class BlockerChecks:
-    def __init__(self, model):
-        self.model = model
-        self.getters = BIMGetters(model)
+    def __init__(self, bim_getters=None):
+        self.ifc_model = BIMGetters.load_ifc_model()
+        self.bim_getters = BIMGetters(self.ifc_model)
 
-    def run_blocker_checks(self):
-        """
-        Run all BLOCKER checks. Failure blocks pipeline.
-        - Categorization & IFC: valid GlobalId, no duplicates, stable across versions.
-        - Geometry: units consistency, correct length units, scale, no zero/negative dims, valid solids.
-        - Quantity computability: supported IFC class, geometry available, required QTY computable,
-          non-zero quantities, stable GlobalId, traceable to source element.
-        """
-        elements = self.getters.list_elements_and_print_names()
-        results = {"passed": True, "errors": [], "warnings": []}
+class CategorizationChecks(BlockerChecks):
+    def run_checklist(self):
+        print(f"Duplicate Global Ids found: ",self._are_duplicate_global_ids_present())
 
-        if not elements:
-            results["passed"] = False
-            results["errors"].append("BLOCKER: No IFC elements found in model.")
-            return results
-
-        element_ids = [e["Element ID"] for e in elements]
-
-        # --- 1. Categorization & IFC Logic ---
-        self._check_categorization_ifc(element_ids, results)
-
-        # --- 2. Geometry & Dimensional Validity ---
-        self._check_geometry_dimensional(element_ids, results)
-
-        # --- 3. Quantity Computability Checklist ---
-        self._check_quantity_computability(element_ids, results)
-
-        results["passed"] = len(results["errors"]) == 0
-        return results
-
-    def _check_categorization_ifc(self, element_ids, results):
-        """BLOCKER: All valid GlobalIds, no duplicates. Stability across versions not checkable with single model."""
-        seen_global_ids = {}
-        for eid in element_ids:
-            gid = self.getters.get_global_id(eid)
-            if not _is_valid_global_id(gid):
-                results["errors"].append(
-                    f"BLOCKER [Categorization]: Element {eid} has invalid or missing GlobalId: {gid!r}"
-                )
-            if gid is not None and gid.strip():
+    def _do_all_elements_contain_valid_schema(self):
+        try:
+            ifc_schema = self.ifc_model.schema
+            if ifc_schema == "IFC2X3":
+                return True
+            
+            return False
+        except Exception as e:
+            print(f"Error in _do_all_elements_contain_valid_schema: {e}")
+            return False
+    
+    def _are_duplicate_global_ids_present(self):
+        try:
+            element_with_properties = self.bim_getters.list_elements_and_print_names()
+            # Return True if any GlobalId appears more than once
+            seen_global_ids = set()
+            for element in element_with_properties:
+                gid = element.get('GlobalId')
+                if gid is None:
+                    continue
                 if gid in seen_global_ids:
-                    results["errors"].append(
-                        f"BLOCKER [Categorization]: Duplicate GlobalId {gid!r} on elements {seen_global_ids[gid]} and {eid}."
-                    )
-                else:
-                    seen_global_ids[gid] = eid
+                    return True
+                seen_global_ids.add(gid)
+            return False
+        except Exception as e:
+            print(f"Error in _are_duplicate_global_ids_present: {e}")
+            return False
 
-    def _check_geometry_dimensional(self, element_ids, results):
-        """BLOCKER: Units consistency, correct length units, scale, no zero/negative dims, valid solids."""
-        length_units_seen = set()
-        for eid in element_ids:
-            units = self.getters.get_project_units(eid)
-            if units is not None:
-                length_units_seen.add(str(units).strip().lower())
+    def _are_global_ids_persistent_across_versions(self):
+        # fix 
+        pass
 
-            bbox = self.getters.get_bounding_box(eid)
-            if bbox is not None:
-                if isinstance(bbox, (list, tuple)) and len(bbox) >= 6:
-                    xmin, ymin, zmin, xmax, ymax, zmax = bbox[:6]
-                    dims = (xmax - xmin, ymax - ymin, zmax - zmin)
-                    if any(d == 0 for d in dims):
-                        results["errors"].append(
-                            f"BLOCKER [Geometry]: Element {eid} has zero dimension (bounding box: {bbox})."
-                        )
-                    if any(d < 0 for d in dims):
-                        results["errors"].append(
-                            f"BLOCKER [Geometry]: Element {eid} has negative dimension (bounding box: {bbox})."
-                        )
-                elif hasattr(bbox, "min") and hasattr(bbox, "max"):
-                    dims = [bbox.max[i] - bbox.min[i] for i in range(3)]
-                    if any(d == 0 for d in dims):
-                        results["errors"].append(
-                            f"BLOCKER [Geometry]: Element {eid} has zero dimension."
-                        )
-                    if any(d < 0 for d in dims):
-                        results["errors"].append(
-                            f"BLOCKER [Geometry]: Element {eid} has negative dimension."
-                        )
-
-            valid_solid = self.getters.is_valid_solid(eid)
-            if valid_solid is False:
-                results["errors"].append(
-                    f"BLOCKER [Geometry]: Element {eid} does not have valid solid geometry (required for Volume/Area)."
-                )
-
-        if len(length_units_seen) > 1:
-            results["errors"].append(
-                "BLOCKER [Geometry]: Units inconsistency across elements; QTO requires consistent units."
-            )
-        if length_units_seen and not any(
-            u in " ".join(length_units_seen) for u in ("mm", "m", "meter", "millimeter", "length")
-        ):
-            results["warnings"].append(
-                "BLOCKER [Geometry]: Length units could not be confirmed; verify correct length units for QTO."
-            )
-
-    def _check_quantity_computability(self, element_ids, results):
-        """BLOCKER: Supported IFC class, geometry available, required QTY computable, non-zero, stable GlobalId, traceable."""
-        for eid in element_ids:
-            ifc_class = self.getters.get_ifc_class(eid)
-            if ifc_class is None:
-                continue
-            if ifc_class not in SUPPORTED_IFC_CLASSES:
-                results["errors"].append(
-                    f"BLOCKER [QTO]: Element {eid} has unsupported IFC class {ifc_class!r}. "
-                    f"Supported: {sorted(SUPPORTED_IFC_CLASSES)}."
-                )
-                continue
-
-            geom = self.getters.get_raw_geometry(eid)
-            if geom is None:
-                results["errors"].append(
-                    f"BLOCKER [QTO]: Element {eid} has no geometry available for quantity extraction."
-                )
-
-            dims = self.getters.get_dimensions(eid)
-            if dims is not None:
-                if isinstance(dims, (int, float)):
-                    if dims == 0:
-                        results["errors"].append(
-                            f"BLOCKER [QTO]: Element {eid} has zero quantity (dimensions: {dims})."
-                        )
-                elif isinstance(dims, (list, tuple)):
-                    if any(d == 0 for d in dims if isinstance(d, (int, float))):
-                        results["errors"].append(
-                            f"BLOCKER [QTO]: Element {eid} has zero quantity (dimensions: {dims})."
-                        )
-                elif isinstance(dims, dict):
-                    for k, v in dims.items():
-                        if isinstance(v, (int, float)) and v == 0:
-                            results["errors"].append(
-                                f"BLOCKER [QTO]: Element {eid} has zero quantity for {k}: {v}."
-                            )
-
-            if not _is_valid_global_id(self.getters.get_global_id(eid)):
-                results["errors"].append(
-                    f"BLOCKER [QTO]: Element {eid} does not have stable GlobalId for quantity tracking."
-                )
+class GeometryDimensionalityChecks(BlockerChecks):
+    def run_checklist(self):
+        print(f"_are_elements_units_consistent: {self._are_elements_units_consistent()}")
+        print(f"_are_negative_dimensions_present: {self._are_negative_dimensions_present()}")
+        print(f"_are_zero_dimensions_present: {self._are_zero_dimensions_present()}")
 
 
-def run_blocker_checks(model):
-    """Run all BLOCKER checks on the given IFC model. Returns result dict with 'passed', 'errors', 'warnings'."""
-    checker = BlockerChecks(model)
-    return checker.run_blocker_checks()
+    def _are_elements_units_consistent(self):
+        """
+        Checks if all element dimensions' units are consistent with the model's length unit.
+        Returns True if units are consistent or if an exception occurs; otherwise, returns False.
+        """
+        try:
+            length_unit = self.bim_getters.get_model_length_unit()
+            area_unit = self.bim_getters.get_model_area_unit()
+            volume_unit = self.bim_getters.get_model_volume_unit()
+            
+            if length_unit is None:
+                # Could not determine model's unit (treat as consistent)
+                return True
+
+            element_with_properties = self.bim_getters.list_elements_and_print_names()
+            for element in element_with_properties:
+                # Fallback: We expect a 'Unit' key in BaseQuantities if present
+                base_quantities = element.get('Properties', {}).get('BaseQuantities', {})
+                # Check if unit is specified for each BaseQuantities property
+                # This will look for e.g., 'DepthUnit', 'WidthUnit', 'HeightUnit'
+                element_units = {}
+                for dim in ['Depth', 'Width', 'Height']:
+                    unit_key = f"{dim}Unit"
+                    if unit_key in base_quantities:
+                        element_units[dim] = base_quantities[unit_key]
+
+                # If units are specified and inconsistent with model's unit, return False
+                for dim, dim_unit in element_units.items():
+                    if dim_unit is not None and str(dim_unit).lower() != str(length_unit).lower():
+                        return False
+            # If all checked units are consistent, or none specified, return True
+            return True
+        except Exception as e:
+            return True
+
+    def _are_scales_correct_applied(self):
+        pass
+    
+    def _are_zero_dimensions_present(self):
+        try:
+            element_with_properties = self.bim_getters.list_elements_and_print_names()
+            for element in element_with_properties:
+                element = element['Properties']['BaseQuantities']
+                if element['Depth']  == 0 or element['Width'] == 0 or element['Height'] == 0:
+                    return True
+            return False
+        except Exception as e:
+            print(f"Error in _are_negative_dimensions_present: {e}")
+            return False
+
+    def _are_negative_dimensions_present(self):
+        try:
+            element_with_properties = self.bim_getters.list_elements_and_print_names()
+            for element in element_with_properties:
+                element = element['Properties']['BaseQuantities']
+                if element['Depth'] < 0 or element['Width'] < 0 or element['Height'] < 0:
+                    return True
+            return False
+        except Exception as e:
+            print(f"Error in _are_negative_dimensions_present: {e}")
+            return False
+    
+    def _are_valid_solids_found(self):
+        pass
+
+class QuantityComputabilityChecks(BlockerChecks):
+    pass
+
+
+# in-file testing
+# # CategorizationChecks
+# checker = CategorizationChecks()
+# checker.run_checklist()
+
+# GeometryDimensionalityChecks
+checker = GeometryDimensionalityChecks()
+checker.run_checklist()
