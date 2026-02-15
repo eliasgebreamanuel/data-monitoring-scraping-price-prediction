@@ -70,34 +70,45 @@ class GeometryDimensionalityChecks(BlockerChecks):
 
     def _are_elements_units_consistent(self):
         """
-        Checks if all element dimensions' units are consistent with the model's length unit.
-        Returns True if units are consistent or if an exception occurs; otherwise, returns False.
+        Checks if all element dimensions' units are consistent with the model's length, area, and volume units.
+        Returns True if all found units are consistent or if an exception occurs; otherwise, returns False.
         """
         try:
             length_unit = self.bim_getters.get_model_length_unit()
             area_unit = self.bim_getters.get_model_area_unit()
             volume_unit = self.bim_getters.get_model_volume_unit()
             
-            if length_unit is None:
-                # Could not determine model's unit (treat as consistent)
+            if length_unit is None or area_unit is None or volume_unit is None:
+                # Could not determine model's one or more units (treat as consistent)
                 return True
 
             element_with_properties = self.bim_getters.list_elements_and_print_names()
             for element in element_with_properties:
-                # Fallback: We expect a 'Unit' key in BaseQuantities if present
+                # Fallback: We expect units keys in BaseQuantities if present
                 base_quantities = element.get('Properties', {}).get('BaseQuantities', {})
-                # Check if unit is specified for each BaseQuantities property
-                # This will look for e.g., 'DepthUnit', 'WidthUnit', 'HeightUnit'
                 element_units = {}
+
+                # Check length dimensions
                 for dim in ['Depth', 'Width', 'Height']:
                     unit_key = f"{dim}Unit"
                     if unit_key in base_quantities:
-                        element_units[dim] = base_quantities[unit_key]
+                        if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(length_unit).lower():
+                            return False
 
-                # If units are specified and inconsistent with model's unit, return False
-                for dim, dim_unit in element_units.items():
-                    if dim_unit is not None and str(dim_unit).lower() != str(length_unit).lower():
-                        return False
+                # Check area-related quantities
+                for area_dim in ['OuterSurfaceArea', 'GrossSideArea', 'NetSideArea', 'CrossSectionArea']:
+                    unit_key = f"{area_dim}Unit"
+                    if unit_key in base_quantities:
+                        if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(area_unit).lower():
+                            return False
+
+                # Check volume-related quantities
+                for vol_dim in ['GrossVolume', 'NetVolume']:
+                    unit_key = f"{vol_dim}Unit"
+                    if unit_key in base_quantities:
+                        if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(volume_unit).lower():
+                            return False
+
             # If all checked units are consistent, or none specified, return True
             return True
         except Exception as e:
