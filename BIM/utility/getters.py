@@ -59,20 +59,6 @@ class BIMGetters:
             return None
 
 
-    # def get_building_storey(self,element_id):
-    #     """Navigate IfcRelContainedInSpatialStructure to find the associated IfcBuildingStorey."""
-    #     try:
-    #         ## Error getting building storey: 'Building Storey'
-    #         elements = self.list_elements_and_print_names()
-    #         for element in elements:
-    #             if element['Element ID'] == element_id:
-    #                 return element['Building Storey']
-    #         return None
-    #     except Exception as e:
-    #         print(f"Error getting building storey: {e}")
-    #         return None
-
-
     def get_project_units(self,element_id):
         """Access IfcUnitAssignment. Blocker getter; inconsistent units break all subsequent QTO logic."""
         # Question to Jo
@@ -109,43 +95,6 @@ class BIMGetters:
             return None
 
 
-    # def get_bounding_box(self,element_id):
-    #     """Return XYZ extents. Used to check zero/negative dimensions and scale correctness."""
-    #     try:
-    #         elements = self.list_elements_and_print_names()
-    #         for element in elements:
-    #             if element['Element ID'] == element_id:
-    #                 return element['Bounding Box']
-    #         return None
-    #     except Exception as e:
-    #         print(f"Error getting bounding box: {e}")
-    #         return None
-
-
-    # def is_valid_solid(self,element_id):
-    #     """Return True if geometry can be parsed into a manifold solid (required for Volume/Area)."""
-    #     try:
-    #         elements = self.list_elements_and_print_names()
-    #         for element in elements:
-    #             if element['Element ID'] == element_id:
-    #                 return element['Valid Solid']
-    #         return None
-    #     except Exception as e:
-    #         print(f"Error getting valid solid: {e}")
-    #         return None
-
-
-    # def get_predefined_quantities(self,element_id):
-    #     """Extract quantities from IfcElementQuantity sets (to compare against calculated values)."""
-    #     try:
-    #         elements = self.list_elements_and_print_names()
-    #         for element in elements:
-    #             if element['Element ID'] == element_id:
-    #                 return element['Predefined Quantities']
-    #         return None
-    #     except Exception as e:
-    #         print(f"Error getting predefined quantities: {e}")
-    #         return None
 
 
     def get_property_set_value(self,element, pset_name, prop_name):
@@ -178,6 +127,18 @@ class BIMGetters:
             elements_detail.append(element_detail)
         return elements_detail
 
+
+    def get_element_geometry(self,element_id):
+        """Retrieve the Representation of the element. Null triggers 'Geometry available' failure."""
+        try:
+            elements = self.list_elements_and_print_names()
+            for element in elements:
+                if element['Element ID'] == element_id:
+                    return element['Properties']['BaseQuantities']
+            return None
+        except Exception as e:
+            print(f"Error getting element geometry: {e}")
+            return None
     
     def get_column_properties(self):
         cols = self.IFC_MODEL.by_type('IfcColumn')
@@ -202,6 +163,11 @@ class BIMGetters:
     
     def get_model_volume_unit(self):
         return ifcopenshell.util.unit.get_project_unit(self.IFC_MODEL, "VOLUMEUNIT")
+
+    def get_geometry_engine(self):
+        settings = ifcopenshell.geom.settings()
+        # settings.set(settings.USE_PYTHON_OPENCASCADE, True)
+        return settings
 
     @staticmethod
     def load_ifc_model():

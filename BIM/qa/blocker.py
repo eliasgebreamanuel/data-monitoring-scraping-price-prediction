@@ -2,22 +2,7 @@
 
 import re
 from ..utility.getters import BIMGetters
-
-
-# Supported IFC classes for quantity computability (System Architecture: Wall, Slab, Column, Beam, Door, Window)
-SUPPORTED_IFC_CLASSES = frozenset({
-    "IfcWall", "IfcSlab", "IfcColumn", "IfcBeam", "IfcDoor", "IfcWindow",
-})
-
-# IFC GlobalId is typically a 22-char base64-style compressed string (no spaces, non-empty)
-GLOBAL_ID_PATTERN = re.compile(r"^[A-Za-z0-9_$-]{22}$")
-
-
-def _is_valid_global_id(value):
-    """Return True if value looks like a valid IFC GlobalId (compressed string form)."""
-    if value is None or not isinstance(value, str) or not value.strip():
-        return False
-    return bool(GLOBAL_ID_PATTERN.match(value.strip()))
+from ..config import Config
 
 
 class BlockerChecks:
@@ -115,6 +100,7 @@ class GeometryDimensionalityChecks(BlockerChecks):
             return True
 
     def _are_scales_correct_applied(self):
+        # TODO
         pass
     
     def _are_zero_dimensions_present(self):
@@ -141,18 +127,101 @@ class GeometryDimensionalityChecks(BlockerChecks):
             print(f"Error in _are_negative_dimensions_present: {e}")
             return False
     
-    def _are_valid_solids_found(self):
-        pass
+    def _are_invalid_solids_found(self):
+        try:
+            elements = self.bim_getters.list_elements_and_print_names()
+            settings = self.bim_getters.get_geometry_engine()
+
+            for element in elements:
+                if getattr(element,"Representation",None):
+                    try:
+                        shape = ifcopenshell.geom.create_shape(settings, element)
+                    except Exception as e:
+                        invalid_elements.append((getattr(element, "GlobalId", "Unknown"), element.is_a(), f"Geometry Error: {e}"))
+                        return False
+            return True
+        except Exception as e:
+            print(f"Error in _are_invalid_solids_found: {e}")
+            return False
 
 class QuantityComputabilityChecks(BlockerChecks):
-    pass
+    def run_checklist(self):
+        print(f"_do_elements_belong_to_valid_ifc_classes: {self._do_elements_belong_to_valid_ifc_classes()}")
 
+    def _do_elements_belong_to_valid_ifc_classes(self):
+        # Elements must be one of the supported classes (Wall, Slab, Column, Beam, Door, Window).
+        try:
+            elements = self.bim_getters.list_elements_and_print_names()
+            for element in elements:
+                if element['IFC Type'] not in Config.SUPPORTED_IFC_CLASSES:
+                    return False
+            return True
+        except Exception as e:
+            print(f"Error in _do_elements_belong_to_valid_ifc_classes: {e}")
+            return False
+    
+    def _is_valid_element_geometry_present(self):
+        # Element geometry must be present and readable to compute quantities.
+        try:
+            elements = self.bim_getters.list_elements_and_print_names()
+            for element in elements:
+                element_geometry = self.bim_getters.get_element_geometry(element)
+                if element_geometry is None:
+                    return False
+                # TODO -- check if Depth, Width, Height are present and valid numbers
+                if element_geometry['Depth'] is None or element_geometry['Width'] is None or element_geometry['Height'] is None:
+                    return False
+                
+            # Check if Depth, Width, and Height are number types (int or float)
+            depth = element_geometry.get('Depth')
+            width = element_geometry.get('Width')
+            height = element_geometry.get('Height')
+            if not (isinstance(depth, (int, float)) and isinstance(width, (int, float)) and isinstance(height, (int, float))):
+                return False
+            return True
+        except Exception as e:
+            print(f"Error in _is_element_geometry_present: {e}")
+            return False
+    
+    def _are_required_quantities_computable(self):
+        # Required quantity (length / area / volume) must be computable per element type.
+        try:
+            elements = self.bim_getters.list_elements_and_print_names()
+        except Exception as e:
+            print(f"Error in _are_required_quantities_computable: {e}")
+            return False
+
+    def _are_zero_quantities_present(self):
+        # Quantities must not evaluate to zero.
+                # Element geometry must be present and readable to compute quantities.
+        try:
+            elements = self.bim_getters.list_elements_and_print_names()
+            for element in elements:
+                element_geometry = self.bim_getters.get_element_geometry(element)
+                if element_geometry['Depth'] <= 0 or element_geometry['Width'] <= 0 or element_geometry['Height'] <= 0:
+                    return False
+            return True
+        except Exception as e:
+            print(f"Error in _is_element_geometry_present: {e}")
+            return False
+    
+    def _are_global_ids_stable_for_quantity_tracking(self):
+        # Quantities must be linked to a stable IFC GlobalId.
+        pass
+
+    def _is_quantity_tracable_to_source_element(self):
+        # Each computed quantity must reference its originating IFC element.
+        pass
 
 # in-file testing
 # # CategorizationChecks
 # checker = CategorizationChecks()
 # checker.run_checklist()
 
-# GeometryDimensionalityChecks
-checker = GeometryDimensionalityChecks()
+# # GeometryDimensionalityChecks
+# checker = GeometryDimensionalityChecks()
+# checker.run_checklist()
+
+# QuantityComputabilityChecks
+checker = QuantityComputabilityChecks()
 checker.run_checklist()
