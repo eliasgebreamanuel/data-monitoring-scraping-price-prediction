@@ -46,16 +46,12 @@ class BIMGetters:
             return None
 
 
-    def get_author_metadata(self,element_id):
-        """Extract OwnerHistory or header info to identify User ID/Role."""
+    def get_author_metadata(self):
+        """Extract global author/user metadata for the model (not element-by-element)."""
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['OwnerHistory']
-            return None
+            return ifc_model.header.file_name.author
         except Exception as e:
-            print(f"Error getting author metadata: {e}")
+            print(f"Error getting global author metadata: {e}")
             return None
 
 
