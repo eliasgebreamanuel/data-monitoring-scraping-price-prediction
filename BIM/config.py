@@ -7,7 +7,7 @@ class Config:
     # IFC_FILE_PATH = os.getcwd() + "/BIM/models/ANR_CON_AR_20260227_v1.1.ifc"
 
     # Valid ifc filename model
-    VALID_IFC_FILE_NAME = "ANR_AR_CON_20261202_CIL_T1_v1.ifc"
+    VALID_IFC_FILE_NAME = "ANR_CON_AR_20260227_v1.1.ifc"
     IFC_FILE_PATH = os.getcwd() + "/BIM/models/" + VALID_IFC_FILE_NAME
     
     SUPPORTED_IFC_CLASSES = frozenset({

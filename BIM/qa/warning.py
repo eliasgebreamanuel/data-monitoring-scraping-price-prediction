@@ -19,14 +19,20 @@ class ModelIdentityChecks(WarningChecks):
             file_name = self.ifc_model.header.file_name[0]  # e.g., ANR_CON_AR_20260225_v1.1.ifc
             print(f"file_name: {file_name}")
             parts = file_name.split("_")
-            if len(parts) < 4:
+
+            print(f"parts: {parts}")
+
+            if len(parts) < 5:
                 print("Error: File name does not have enough underscore-separated parts.")
                 return False
-            phase = parts[0]
-            discipline = parts[1]
-            date = parts[2]
-            version = parts[3]
+            phase = parts[1]
+            
+            discipline = parts[2]
+            date = parts[3]
+            
+            version = parts[4]
             print(f"phase: {phase}, discipline: {discipline}, date: {date}, version: {version}")
+            
             if phase in Config.IFC_PHASES and discipline in Config.IFC_DISCIPLINES and date and version:
                 return True
             else:
@@ -40,6 +46,7 @@ class ModelIdentityChecks(WarningChecks):
         try:
             file_name_splited = self.ifc_model.header.file_name[0].split("_")
             version = file_name_splited[-1].split(".")[0]
+            print(f"version: {version}")
 
             # perform a regular expression check to see if the version follows the format v[number]
             if re.match(r"v\d+", version):
