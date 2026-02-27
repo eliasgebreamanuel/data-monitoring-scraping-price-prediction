@@ -1,5 +1,6 @@
 from ..utility.getters import BIMGetters
 from ..config import Config
+import re
 
 class WarningChecks:
     def __init__(self, bim_getters=None):
@@ -9,15 +10,46 @@ class WarningChecks:
 
 class ModelIdentityChecks(WarningChecks):
     def run_checklist(self):
-        pass
+        print(f"_is_file_name_compliant: {self._is_file_name_compliant()}")
+        print(f"_is_version_compliant: {self._is_version_compliant()}")
 
     def _is_file_name_compliant(self):
         # [phase][discipline][date]_v[version].ifc
+        try:
+            file_name = self.ifc_model.header.file_name[0]  # e.g., ANR_CON_AR_20260225_v1.1.ifc
+            print(f"file_name: {file_name}")
+            parts = file_name.split("_")
+            if len(parts) < 4:
+                print("Error: File name does not have enough underscore-separated parts.")
+                return False
+            phase = parts[0]
+            discipline = parts[1]
+            date = parts[2]
+            version = parts[3]
+            print(f"phase: {phase}, discipline: {discipline}, date: {date}, version: {version}")
+            if phase in Config.IFC_PHASES and discipline in Config.IFC_DISCIPLINES and date and version:
+                return True
+            else:
+                print("Error: File name phase or discipline or date or version not compliant.")
+                return False
+        except Exception as e:
+            print(f"Error checking file name compliance: {e}")
+            return False
 
-        pass
-    
     def _is_version_compliant(self):
-        pass
+        try:
+            file_name_splited = self.ifc_model.header.file_name[0].split("_")
+            version = file_name_splited[-1].split(".")[0]
+
+            # perform a regular expression check to see if the version follows the format v[number]
+            if re.match(r"v\d+", version):
+                return True
+            else:
+                print("Error: Version does not follow the format v[number]")
+                return False
+        except Exception as e:
+            print(f"Error checking version compliance: {e}")
+            return False
 
 class CategorizationChecks(WarningChecks):
     def run_checklist(self):
@@ -58,8 +90,8 @@ if __name__ == "__main__":
     # quantity_computability_checks = QuantityComputabilityChecks()
     # quantity_computability_checks.run_checklist()
 
-    # model_identity_checks = ModelIdentityChecks()
-    # model_identity_checks.run_checklist()
+    model_identity_checks = ModelIdentityChecks()
+    model_identity_checks.run_checklist()
 
-    categorization_checks = CategorizationChecks()
-    categorization_checks.run_checklist()
+    # categorization_checks = CategorizationChecks()
+    # categorization_checks.run_checklist()
