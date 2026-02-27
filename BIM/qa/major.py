@@ -58,5 +58,5 @@ if __name__ == "__main__":
     model_identity_checks = ModelIdentityChecks()
     model_identity_checks.run_checklist()
 
-    # quantity_computability_checks = QuantityComputabilityChecks()
-    # quantity_computability_checks.run_checklist()
+    quantity_computability_checks = QuantityComputabilityChecks()
+    quantity_computability_checks.run_checklist()

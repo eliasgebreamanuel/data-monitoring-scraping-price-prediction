@@ -9,15 +9,18 @@ class BlockerChecks:
     def __init__(self, bim_getters=None):
         self.ifc_model = BIMGetters.load_ifc_model()
         self.bim_getters = BIMGetters(self.ifc_model)
+        self.elements_with_properties = self.bim_getters.list_elements_and_print_names()
 
 class CategorizationChecks(BlockerChecks):
     def run_checklist(self):
         print(f"Duplicate Global Ids found: ",self._are_duplicate_global_ids_present())
+        print(f"All elements contain valid schema: ",self._do_all_elements_contain_valid_schema())
+
 
     def _do_all_elements_contain_valid_schema(self):
         try:
             ifc_schema = self.ifc_model.schema
-            if ifc_schema == "IFC2X3":
+            if ifc_schema == Config.VALID_IFC_SCHEMA:
                 return True
             
             return False
@@ -27,10 +30,9 @@ class CategorizationChecks(BlockerChecks):
     
     def _are_duplicate_global_ids_present(self):
         try:
-            element_with_properties = self.bim_getters.list_elements_and_print_names()
             # Return True if any GlobalId appears more than once
             seen_global_ids = set()
-            for element in element_with_properties:
+            for element in self.elements_with_properties:
                 gid = element.get('GlobalId')
                 if gid is None:
                     continue
@@ -67,8 +69,7 @@ class GeometryDimensionalityChecks(BlockerChecks):
                 # Could not determine model's one or more units (treat as consistent)
                 return True
 
-            element_with_properties = self.bim_getters.list_elements_and_print_names()
-            for element in element_with_properties:
+            for element in self.elements_with_properties:
                 # Fallback: We expect units keys in BaseQuantities if present
                 base_quantities = element.get('Properties', {}).get('BaseQuantities', {})
                 element_units = {}
@@ -105,34 +106,36 @@ class GeometryDimensionalityChecks(BlockerChecks):
     
     def _are_zero_dimensions_present(self):
         try:
-            element_with_properties = self.bim_getters.list_elements_and_print_names()
-            for element in element_with_properties:
-                element = element['Properties']['BaseQuantities']
-                if element['Depth']  == 0 or element['Width'] == 0 or element['Height'] == 0:
+            for element in self.elements_with_properties:
+                # print(f"Element: {element}")
+                element_dims = element['Properties']['BaseQuantities']
+                # print(f"Element dimensions are negative: {element}")
+                if element_dims['Length']  == 0 or element_dims['Width'] == 0 or element_dims['Height'] == 0:
                     return True
             return False
         except Exception as e:
-            print(f"Error in _are_negative_dimensions_present: {e}")
+            print(f"Error in _are_zero_dimensions_present: {e}")
+            print(f"Element: {element}")
             return False
 
     def _are_negative_dimensions_present(self):
         try:
-            element_with_properties = self.bim_getters.list_elements_and_print_names()
-            for element in element_with_properties:
+            for element in self.elements_with_properties:
                 element = element['Properties']['BaseQuantities']
-                if element['Depth'] < 0 or element['Width'] < 0 or element['Height'] < 0:
+                if element['Length'] < 0 or element['Width'] < 0 or element['Height'] < 0:
+                    
                     return True
             return False
         except Exception as e:
             print(f"Error in _are_negative_dimensions_present: {e}")
+            # print(f"Element: {element}")
             return False
     
     def _are_invalid_solids_found(self):
         try:
-            elements = self.bim_getters.list_elements_and_print_names()
             settings = self.bim_getters.get_geometry_engine()
 
-            for element in elements:
+            for element in self.elements_with_properties:
                 if getattr(element,"Representation",None):
                     try:
                         shape = ifcopenshell.geom.create_shape(settings, element)
@@ -151,11 +154,13 @@ class QuantityComputabilityChecks(BlockerChecks):
     def _do_elements_belong_to_valid_ifc_classes(self):
         # Elements must be one of the supported classes (Wall, Slab, Column, Beam, Door, Window).
         try:
-            elements = self.bim_getters.list_elements_and_print_names()
-            for element in elements:
+            elements_with_invalid_classes = []
+            for element in self.elements_with_properties:
                 if element['IFC Type'] not in Config.SUPPORTED_IFC_CLASSES:
-                    return False
-            return True
+                    elements_with_invalid_classes.append({'Name':element['Name'], 'IFC Type':element['IFC Type']})
+    
+            print(f"Elements with invalid classes: {elements_with_invalid_classes}")
+            return len(elements_with_invalid_classes) == 0
         except Exception as e:
             print(f"Error in _do_elements_belong_to_valid_ifc_classes: {e}")
             return False
@@ -163,8 +168,7 @@ class QuantityComputabilityChecks(BlockerChecks):
     def _is_valid_element_geometry_present(self):
         # Element geometry must be present and readable to compute quantities.
         try:
-            elements = self.bim_getters.list_elements_and_print_names()
-            for element in elements:
+            for element in self.elements_with_properties:
                 element_geometry = self.bim_getters.get_element_geometry(element)
                 if element_geometry is None:
                     return False
@@ -186,7 +190,7 @@ class QuantityComputabilityChecks(BlockerChecks):
     def _are_required_quantities_computable(self):
         # Required quantity (length / area / volume) must be computable per element type.
         try:
-            elements = self.bim_getters.list_elements_and_print_names()
+            pass
         except Exception as e:
             print(f"Error in _are_required_quantities_computable: {e}")
             return False
@@ -195,8 +199,7 @@ class QuantityComputabilityChecks(BlockerChecks):
         # Quantities must not evaluate to zero.
                 # Element geometry must be present and readable to compute quantities.
         try:
-            elements = self.bim_getters.list_elements_and_print_names()
-            for element in elements:
+            for element in self.elements_with_properties:
                 element_geometry = self.bim_getters.get_element_geometry(element)
                 if element_geometry['Depth'] <= 0 or element_geometry['Width'] <= 0 or element_geometry['Height'] <= 0:
                     return False
@@ -218,10 +221,10 @@ class QuantityComputabilityChecks(BlockerChecks):
 # checker = CategorizationChecks()
 # checker.run_checklist()
 
-# # GeometryDimensionalityChecks
-# checker = GeometryDimensionalityChecks()
-# checker.run_checklist()
-
-# QuantityComputabilityChecks
-checker = QuantityComputabilityChecks()
+# GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
+checker = GeometryDimensionalityChecks()
 checker.run_checklist()
+
+# # QuantityComputabilityChecks
+# checker = QuantityComputabilityChecks()
+# checker.run_checklist()

@@ -108,20 +108,17 @@ class BIMGetters:
 
     def list_elements_and_print_names(self):
         # [{'GlobalId': '0IWXd7w1nAwfqbehHhisTb', 'Name': 'Column Architectural-Rectangular (M):AR_RC_Column_600x400:671137', 'IFC Type': 'IfcColumn', 'Element ID': 2100, 'Tag': '671137', 'Properties': {'Pset_ColumnCommon': {'IsExternal': False, 'id': 2110, 'Reference': 'AR_RC_Column_600x400', 'Slope': 0.0}, 'BaseQuantities': {'Length': 305.0000000000309, 'CrossSectionArea': 0.12625000000000045, 'OuterSurfaceArea': 4.605500000000464, 'GrossVolume': 0.38506250000004044, 'NetVolume': 0.3850625000000401, 'id': 2106}, 'Pset_QuantityTakeOff': {'Reference': 'AR_RC_Column_600x400', 'id': 2111}, 'Pset_ReinforcementBarPitchOfColumn': {'Reference': 'AR_RC_Column_600x400', 'id': 2113}}}]
-        print(f"IFC_MODEL: {self.IFC_MODEL}")
-        elements = self.IFC_MODEL.by_type('IfcElement')
-        elements_detail = []
-        element_detail = {}
-        for element in elements:
-            properties = ifcopenshell.util.element.get_psets(element)
-            element_detail["GlobalId"] = element.GlobalId
-            element_detail["Name"] = element.Name
-            element_detail["IFC Type"] = element.is_a()
-            element_detail["Element ID"] = element.id()
-            element_detail["Tag"] = element.Tag
-            element_detail["Properties"] = properties
-            elements_detail.append(element_detail)
-        return elements_detail
+        try:
+            storeys = self.get_ifc_storeys()
+            elements = []
+            for storey in storeys:
+                elements_in_storey = self.get_elements_assigned_to_ifc_storey(storey.id())
+                elements.extend(elements_in_storey)
+
+            return elements
+        except Exception as e:
+            print(f"Error listing elements and print names: {e}")
+            return None
 
 
     def get_element_geometry(self,element_id):
@@ -165,6 +162,52 @@ class BIMGetters:
         # settings.set(settings.USE_PYTHON_OPENCASCADE, True)
         return settings
 
+    def is_element_assigned_to_ifc_storey(self,element_id):
+        storeys = self.get_ifc_storeys()
+        for storey in storeys:
+            elements = self.get_elements_assigned_to_ifc_storey(storey.id())
+            for element in elements:
+                if element['Element ID'] == element_id:
+                    return True
+        return False
+
+    def get_ifc_storeys(self):
+        storeys = self.IFC_MODEL.by_type('IfcBuildingStorey')
+        return storeys
+
+    def get_elements_assigned_to_ifc_storey(self,storey_id):
+        master_elements = []
+        storey = self.IFC_MODEL.by_id(storey_id)
+
+        if storey is not None and hasattr(storey, "IsDecomposedBy"):
+            # For each decomposition, check if it is a IfcRelContainedInSpatialStructure
+            for rel in getattr(storey, "ContainsElements", []):
+                if rel.is_a("IfcRelContainedInSpatialStructure"):
+                    for element in rel.RelatedElements:
+                        # Disect the element properties as in list_and_print_elements()
+                        element_detail = {}
+                        element_detail["GlobalId"] = element.GlobalId
+                        element_detail["Name"] = element.Name
+                        element_detail["IFC Type"] = element.is_a()
+                        element_detail["Element ID"] = element.id()
+                        # element_detail["Tag"] = element.Tag
+                        element_detail["Properties"] = ifcopenshell.util.element.get_psets(element)
+                        
+                        element_detail["Storey"] = storey.Name
+                        element_detail["Storey ID"] = storey_id
+                        master_elements.append(element_detail)
+
+                        # base quantities
+                        base_qtos = ifcopenshell.util.element.get_psets(element).get("BaseQuantities", {})
+                        # Extract specific dimensions (using IFC naming conventions)
+                        width  = base_qtos.get("Width")  # This is your 'Depth'/Thickness
+                        length = base_qtos.get("Length")
+                        depth = base_qtos.get("Depth")
+
+
+        return master_elements
+
+    
     @staticmethod
     def load_ifc_model():
         """Load the IFC model from the path specified in Config."""
