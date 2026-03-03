@@ -54,7 +54,10 @@ class GeometryDimensionalityChecks(MinorChecks):
 
     def _is_proper_level_association_present(self):
         # Proper level association - Storey association affects reporting, not core QTO
-        pass
+        """
+        Elements with no storey. 
+        """
+
 # Testing
 if __name__ == "__main__":
     model_identity_checks = ModelIdentityChecks()

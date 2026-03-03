@@ -6,10 +6,17 @@ from ..config import Config
 
 
 class BlockerChecks:
-    def __init__(self, bim_getters=None):
+    def __init__(self, bim_getters=None, multi_model = False):
+            # model v1
         self.ifc_model = BIMGetters.load_ifc_model()
         self.bim_getters = BIMGetters(self.ifc_model)
         self.elements_with_properties = self.bim_getters.list_elements_and_print_names()
+        
+        if multi_model:
+            self.ifc_model_v2 = BIMGetters.load_ifc_model(Config.IFC_MODEL2_FILE_PATH)
+            self.bim_getters_v2 = BIMGetters(self.ifc_model_v2)
+            self.elements_with_properties_v2 = self.bim_getters_v2.list_elements_and_print_names()
+
 
 class CategorizationChecks(BlockerChecks):
     def run_checklist(self):
@@ -46,7 +53,16 @@ class CategorizationChecks(BlockerChecks):
 
     def _are_global_ids_persistent_across_versions(self):
         # fix 
-        pass
+        """
+        v1, v2, v3 ... versions get updated when there is change.
+        when there is a change on an element, the GlobalId changes.
+        untouched elements keep the same GlobalId -- QA should check this.
+        """
+        try:
+            pass
+        except Exception as e:
+            print(f"Error in _are_global_ids_persistent_across_versions: {e}")
+            return False
 
 class GeometryDimensionalityChecks(BlockerChecks):
     def run_checklist(self):
@@ -100,9 +116,6 @@ class GeometryDimensionalityChecks(BlockerChecks):
         except Exception as e:
             return True
 
-    def _are_scales_correct_applied(self):
-        # TODO
-        pass
     
     def _are_zero_dimensions_present(self):
         try:
@@ -190,7 +203,10 @@ class QuantityComputabilityChecks(BlockerChecks):
     def _are_required_quantities_computable(self):
         # Required quantity (length / area / volume) must be computable per element type.
         try:
-            pass
+            """
+            Base quantities must be present and computable.
+            JO would provide a short document
+            """
         except Exception as e:
             print(f"Error in _are_required_quantities_computable: {e}")
             return False
@@ -208,13 +224,13 @@ class QuantityComputabilityChecks(BlockerChecks):
             print(f"Error in _is_element_geometry_present: {e}")
             return False
     
-    def _are_global_ids_stable_for_quantity_tracking(self):
-        # Quantities must be linked to a stable IFC GlobalId.
-        pass
 
     def _is_quantity_tracable_to_source_element(self):
         # Each computed quantity must reference its originating IFC element.
-        pass
+        """
+        base quantities to global id mapping
+        
+        """
 
 # in-file testing
 # # CategorizationChecks

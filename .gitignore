@@ -2,3 +2,8 @@
 *.txt
 *.ifc
 test*
+data.py
+element-classes.py
+test.py
+element-data.py
+*.json
