@@ -227,6 +227,13 @@ class BIMGetters:
             print(f"Error getting base element by quantity: {e}")
             return None
 
+    def get_element_by_global_id(self,global_id):
+        elements = self.list_elements_and_print_names()
+        for element in elements:
+            if element['GlobalId'] == global_id:
+                return element
+        return None
+
     
     @staticmethod
     def load_ifc_model(model_path=''):
