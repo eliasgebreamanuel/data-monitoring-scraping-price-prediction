@@ -65,6 +65,10 @@ class CategorizationChecks(WarningChecks):
 
 
     def _are_element_names_valid(self):
+        # [Phase][Discipline][Type]_[Number]
+        # Column Architectural-Rectangular (M):AR_RC_Column_400x600:672288
+        # Column Architectural-Rectangular (M):AR_RC_Column_400x600:672097
+        # Column Architectural-Rectangular (M):AR_RC_Column_400x600:671137
         pass
 
     def _are_valid_ifc_classes_used(self):

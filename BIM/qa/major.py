@@ -49,8 +49,8 @@ class QuantityComputabilityChecks(MajorChecks):
     def run_checklist(self):
         pass
     
-    def _is_quantity_consistent_across_versions(self):
-        pass
+    # def _is_quantity_consistent_across_versions(self):
+    #     pass
 
 
 # Testing

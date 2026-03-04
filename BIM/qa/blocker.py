@@ -51,18 +51,6 @@ class CategorizationChecks(BlockerChecks):
             print(f"Error in _are_duplicate_global_ids_present: {e}")
             return False
 
-    def _are_global_ids_persistent_across_versions(self):
-        # fix 
-        """
-        v1, v2, v3 ... versions get updated when there is change.
-        when there is a change on an element, the GlobalId changes.
-        untouched elements keep the same GlobalId -- QA should check this.
-        """
-        try:
-            pass
-        except Exception as e:
-            print(f"Error in _are_global_ids_persistent_across_versions: {e}")
-            return False
 
 class GeometryDimensionalityChecks(BlockerChecks):
     def run_checklist(self):
@@ -207,6 +195,8 @@ class QuantityComputabilityChecks(BlockerChecks):
             Base quantities must be present and computable.
             JO would provide a short document
             """
+            # iterate throught self.elements_with_properties_v2 and get the element by base quantity
+            pass
         except Exception as e:
             print(f"Error in _are_required_quantities_computable: {e}")
             return False
@@ -225,21 +215,14 @@ class QuantityComputabilityChecks(BlockerChecks):
             return False
     
 
-    def _is_quantity_tracable_to_source_element(self):
-        # Each computed quantity must reference its originating IFC element.
-        """
-        base quantities to global id mapping
-        
-        """
-
 # in-file testing
-# # CategorizationChecks
-# checker = CategorizationChecks()
-# checker.run_checklist()
-
-# GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
-checker = GeometryDimensionalityChecks()
+# CategorizationChecks
+checker = CategorizationChecks(multi_model=True)
 checker.run_checklist()
+
+# # GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
+# checker = GeometryDimensionalityChecks()
+# checker.run_checklist()
 
 # # QuantityComputabilityChecks
 # checker = QuantityComputabilityChecks()

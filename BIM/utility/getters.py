@@ -207,8 +207,30 @@ class BIMGetters:
 
         return master_elements
 
+    def get_element_by_base_quantity(self, base_quantity, value=None):
+        """
+        Find and return an element whose 'BaseQuantities' contains the given quantity key.
+        If 'value' is specified, further require the base quantity value to equal 'value'.
+        Returns the element dict if found, else None.
+        """
+        try:
+            elements = self.list_elements_and_print_names()
+            for element in elements:
+                base_qtos = element.get('Properties', {}).get('BaseQuantities', {})
+                print(f"base_qtos: {base_qtos}")
+                # Only check if the quantity key exists and, if 'value' is given, matches
+                if base_quantity in base_qtos and base_qtos[base_quantity] is not None:
+                    if value is None or base_qtos[base_quantity] == value:
+                        return element
+            return None
+        except Exception as e:
+            print(f"Error getting base element by quantity: {e}")
+            return None
+
     
     @staticmethod
-    def load_ifc_model():
+    def load_ifc_model(model_path=''):
         """Load the IFC model from the path specified in Config."""
+        if model_path:
+            return ifcopenshell.open(model_path)
         return ifcopenshell.open(Config.IFC_FILE_PATH)
