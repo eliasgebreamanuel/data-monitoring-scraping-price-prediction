@@ -58,7 +58,6 @@ class GeometryDimensionalityChecks(BlockerChecks):
         print(f"_are_negative_dimensions_present: {self._are_negative_dimensions_present()}")
         print(f"_are_zero_dimensions_present: {self._are_zero_dimensions_present()}")
 
-
     def _are_elements_units_consistent(self):
         """
         Checks if all element dimensions' units are consistent with the model's length, area, and volume units.
@@ -151,6 +150,7 @@ class GeometryDimensionalityChecks(BlockerChecks):
 class QuantityComputabilityChecks(BlockerChecks):
     def run_checklist(self):
         print(f"_do_elements_belong_to_valid_ifc_classes: {self._do_elements_belong_to_valid_ifc_classes()}")
+        print(f"_are_required_quantities_computable: {self._are_required_quantities_computable()}")
 
     def _do_elements_belong_to_valid_ifc_classes(self):
         # Elements must be one of the supported classes (Wall, Slab, Column, Beam, Door, Window).
@@ -195,8 +195,16 @@ class QuantityComputabilityChecks(BlockerChecks):
             Base quantities must be present and computable.
             JO would provide a short document
             """
-            # iterate throught self.elements_with_properties_v2 and get the element by base quantity
-            pass
+            # iterate throught self.elements_with_properties and get the element by base quantity
+            for element in self.elements_with_properties:
+                print(f"element: {element}")
+                base_quantities = element['Properties']['BaseQuantities']
+                # iterate through the key:value pairs of base quantities and check if the value is a number and not None
+                for key, value in base_quantities.items():
+                    if value is None or not isinstance(value, (int, float)):
+                        print(f"element: {element['Name']} has a non-computable quantity: {key} = {value}")
+                        return False
+            return True
         except Exception as e:
             print(f"Error in _are_required_quantities_computable: {e}")
             return False
@@ -216,14 +224,14 @@ class QuantityComputabilityChecks(BlockerChecks):
     
 
 # in-file testing
-# CategorizationChecks
-checker = CategorizationChecks(multi_model=True)
-checker.run_checklist()
+# # CategorizationChecks
+# checker = CategorizationChecks(multi_model=True)
+# checker.run_checklist()
 
 # # GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
 # checker = GeometryDimensionalityChecks()
 # checker.run_checklist()
 
-# # QuantityComputabilityChecks
-# checker = QuantityComputabilityChecks()
-# checker.run_checklist()
+# QuantityComputabilityChecks
+checker = QuantityComputabilityChecks()
+checker.run_checklist()
