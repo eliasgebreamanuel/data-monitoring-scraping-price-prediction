@@ -1,6 +1,7 @@
 from ..utility.getters import BIMGetters
 from ..config import Config
 import re
+import traceback
 
 class WarningChecks:
     def __init__(self, bim_getters=None):
@@ -15,16 +16,16 @@ class ModelIdentityChecks(WarningChecks):
 
     def _is_file_name_compliant(self):
         # [phase][discipline][date]_v[version].ifc
+        # [Project Id]_[Phase]_[Discipline]_[Date]_v[Version].ifc
         try:
             file_name = self.ifc_model.header.file_name[0]  # e.g., ANR_CON_AR_20260225_v1.1.ifc
-            print(f"file_name: {file_name}")
             parts = file_name.split("_")
 
-            print(f"parts: {parts}")
 
             if len(parts) < 5:
                 print("Error: File name does not have enough underscore-separated parts.")
                 return False
+            project_id = parts[0]
             phase = parts[1]
             
             discipline = parts[2]
@@ -33,23 +34,39 @@ class ModelIdentityChecks(WarningChecks):
             version = parts[4]
             print(f"phase: {phase}, discipline: {discipline}, date: {date}, version: {version}")
             
-            if phase in Config.IFC_PHASES and discipline in Config.IFC_DISCIPLINES and date and version:
-                return True
-            else:
-                print("Error: File name phase or discipline or date or version not compliant.")
+            if not project_id:
+                print("Error: Project ID is required.")
                 return False
+
+            if phase not in Config.IFC_PHASES:
+                print(f"phase: {phase} not in {Config.IFC_PHASES}")
+                print("Error: Phase is not valid.")
+                return False
+
+            if discipline not in Config.IFC_DISCIPLINES:
+                print("Error: Discipline is not valid.")
+                return False
+
+            if not date:
+                print("Error: Date is required.")
+                return False
+                
+            if not version:
+                print("Error: Version is required.")
+                return False
+
+            return True
         except Exception as e:
             print(f"Error checking file name compliance: {e}")
             return False
 
     def _is_version_compliant(self):
         try:
-            file_name_splited = self.ifc_model.header.file_name[0].split("_")
-            version = file_name_splited[-1].split(".")[0]
-            print(f"version: {version}")
+            parts = self.ifc_model.header.file_name[0].split("_")
+            version = parts[-1].split(".")[0]
 
             # perform a regular expression check to see if the version follows the format v[number]
-            if re.match(r"v\d+", version):
+            if re.match(Config.VERSION_REGEX, version):
                 return True
             else:
                 print("Error: Version does not follow the format v[number]")
@@ -61,29 +78,83 @@ class ModelIdentityChecks(WarningChecks):
 class CategorizationChecks(WarningChecks):
     def run_checklist(self):
         print(f"_are_element_names_valid: {self._are_element_names_valid()}")
-        print(f"_are_valid_ifc_classes_used: {self._are_valid_ifc_classes_used()}")
 
 
     def _are_element_names_valid(self):
-        # [Phase][Discipline][Type]_[Number]
-        # Column Architectural-Rectangular (M):AR_RC_Column_400x600:672288
-        # Column Architectural-Rectangular (M):AR_RC_Column_400x600:672097
-        # Column Architectural-Rectangular (M):AR_RC_Column_400x600:671137
-        pass
+        try:
+            invalid_elements = []
+            for element in self.elements:
+                # only check valid ifc classes
+                if element['IFC Type'] not in Config.SUPPORTED_IFC_CLASSES or element['IFC Type'] in ['IfcCurtainWall','IfcDoor','IfcWindow','IfcGrid']:
+                    continue
+                
+                element_name = None
+                parts = None
 
-    def _are_valid_ifc_classes_used(self):
-        # iterate and check if the element classes belong to the allowed classes in config.SUPPORTED_IFC_CLASSES
-        elements_not_in_supported_classes = []
+                try:
+                    element_name = element['Name'].split(":")[1]
+                    parts = element_name.split("_")
+                except Exception as e:
+                    invalid_elements.append(element)
+                    continue
 
-        for element in self.elements:
-            if element['IFC Type'] not in Config.SUPPORTED_IFC_CLASSES:
-                print(f"element class = {element['IFC Type']} not in supported classes")
-                print(f"element name = {element['Name']}")
-                elements_not_in_supported_classes.append(element['Name'])
-                break
-        # print(f"elements_not_in_supported_classes: {elements_not_in_supported_classes}")
-        print(f"elements_not_in_supported_classes: {len(elements_not_in_supported_classes)}")
-        return len(elements_not_in_supported_classes) == 0
+
+                if len(parts) != 4:
+                    print(f"Error: Element name does not have enough underscore-separated parts.")
+                    invalid_elements.append(element)
+                    continue
+
+                if parts[0] not in Config.IFC_DISCIPLINES:
+                    print(f"Error: Discipline is not valid.")
+                    invalid_elements.append(element)
+                    continue
+
+                if element['IFC Type'] in ['IfcWallStandardCase']:
+                    # [Discipline]_[ location]_[material]_[dimension]
+                    # location
+                    if parts[1] not in Config.IFC_LOCATION:
+                        print(f"Error: Location is not valid.")
+                        invalid_elements.append(element)
+                        continue
+
+                    # material
+                    if not parts[2]:
+                        print(f"Error: Type is required.")
+                        invalid_elements.append(element)
+                        continue
+                    
+                    # dimension
+                    if not parts[3]:
+                        print(f"Error: Number is required.")
+                        invalid_elements.append(element)
+                        continue
+                
+                else:
+                    # [Discipline]_[Element]_[Material]_[Dimension]
+                    # Element
+                    if not parts[1]:
+                        print(f"Error: Element is required.")
+                        invalid_elements.append(element)
+                        continue
+
+                    # Material
+                    if not parts[2]:
+                        print(f"Error: Material is required.")
+                        invalid_elements.append(element)
+                        continue
+                    
+                    # Dimension
+                    if not parts[3]:
+                        print(f"Error: Dimension is required.")
+                        invalid_elements.append(element)
+                        continue
+            
+            print(f"invalid_elements: {invalid_elements}")
+            return len(invalid_elements) > 0                
+        except Exception as e:
+            print(f"Error checking element names validity: {e}")
+            return False
+
 
 class GeometryDimensionalityChecks(WarningChecks):
     def run_checklist(self):
@@ -101,8 +172,8 @@ if __name__ == "__main__":
     # quantity_computability_checks = QuantityComputabilityChecks()
     # quantity_computability_checks.run_checklist()
 
-    model_identity_checks = ModelIdentityChecks()
-    model_identity_checks.run_checklist()
+    # model_identity_checks = ModelIdentityChecks()
+    # model_identity_checks.run_checklist()
 
-    # categorization_checks = CategorizationChecks()
-    # categorization_checks.run_checklist()
+    categorization_checks = CategorizationChecks()
+    categorization_checks.run_checklist()
