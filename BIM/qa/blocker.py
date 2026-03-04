@@ -21,10 +21,10 @@ class BlockerChecks:
 class CategorizationChecks(BlockerChecks):
     def run_checklist(self):
         print(f"Duplicate Global Ids found: ",self._are_duplicate_global_ids_present())
-        print(f"All elements contain valid schema: ",self._do_all_elements_contain_valid_schema())
+        print(f"Model has valid schema: ",self._does_model_has_valid_schema())
 
 
-    def _do_all_elements_contain_valid_schema(self):
+    def _does_model_has_valid_schema(self):
         try:
             ifc_schema = self.ifc_model.schema
             if ifc_schema == Config.VALID_IFC_SCHEMA:
@@ -57,6 +57,7 @@ class GeometryDimensionalityChecks(BlockerChecks):
         print(f"_are_elements_units_consistent: {self._are_elements_units_consistent()}")
         print(f"_are_negative_dimensions_present: {self._are_negative_dimensions_present()}")
         print(f"_are_zero_dimensions_present: {self._are_zero_dimensions_present()}")
+        print(f"_are_invalid_solids_found: {self._are_invalid_solids_found()}")
 
     def _are_elements_units_consistent(self):
         """
@@ -67,10 +68,12 @@ class GeometryDimensionalityChecks(BlockerChecks):
             length_unit = self.bim_getters.get_model_length_unit()
             area_unit = self.bim_getters.get_model_area_unit()
             volume_unit = self.bim_getters.get_model_volume_unit()
+
+            invalid_elements = []
             
             if length_unit is None or area_unit is None or volume_unit is None:
                 # Could not determine model's one or more units (treat as consistent)
-                return True
+                return len(invalid_elements) > 0
 
             for element in self.elements_with_properties:
                 # Fallback: We expect units keys in BaseQuantities if present
@@ -82,57 +85,59 @@ class GeometryDimensionalityChecks(BlockerChecks):
                     unit_key = f"{dim}Unit"
                     if unit_key in base_quantities:
                         if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(length_unit).lower():
-                            return False
+                            invalid_elements.append(element)
 
                 # Check area-related quantities
                 for area_dim in ['OuterSurfaceArea', 'GrossSideArea', 'NetSideArea', 'CrossSectionArea']:
                     unit_key = f"{area_dim}Unit"
                     if unit_key in base_quantities:
                         if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(area_unit).lower():
-                            return False
+                            invalid_elements.append(element)
 
                 # Check volume-related quantities
                 for vol_dim in ['GrossVolume', 'NetVolume']:
                     unit_key = f"{vol_dim}Unit"
                     if unit_key in base_quantities:
                         if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(volume_unit).lower():
-                            return False
+                            invalid_elements.append(element)
 
             # If all checked units are consistent, or none specified, return True
-            return True
+            return len(invalid_elements) == 0
         except Exception as e:
-            return True
+            return len(invalid_elements) > 0
 
-    
+
     def _are_zero_dimensions_present(self):
         try:
+            invalid_elements = []
             for element in self.elements_with_properties:
-                # print(f"Element: {element}")
-                element_dims = element['Properties']['BaseQuantities']
-                # print(f"Element dimensions are negative: {element}")
-                if element_dims['Length']  == 0 or element_dims['Width'] == 0 or element_dims['Height'] == 0:
-                    return True
-            return False
+                if element['IFC Type'] != 'IfcGrid':
+                    element_dims = element['Properties']['BaseQuantities']
+                    for dim in Config.IFC_ELEMENTS_DIMENSION_MAPPING[element['IFC Type']]:
+                        if element_dims[dim] == 0:
+                            invalid_elements.append(element)
+            return len(invalid_elements) > 0
         except Exception as e:
             print(f"Error in _are_zero_dimensions_present: {e}")
-            print(f"Element: {element}")
             return False
 
     def _are_negative_dimensions_present(self):
         try:
+            invalid_elements = []
             for element in self.elements_with_properties:
-                element = element['Properties']['BaseQuantities']
-                if element['Length'] < 0 or element['Width'] < 0 or element['Height'] < 0:
-                    
-                    return True
-            return False
+                if element['IFC Type'] != 'IfcGrid':
+                    element_dims = element['Properties']['BaseQuantities']
+                    for dim in Config.IFC_ELEMENTS_DIMENSION_MAPPING[element['IFC Type']]:
+                        if element_dims[dim] < 0:
+                            invalid_elements.append(element)
+            return len(invalid_elements) > 0
         except Exception as e:
-            print(f"Error in _are_negative_dimensions_present: {e}")
-            # print(f"Element: {element}")
+            print(f"Error in _are_zero_dimensions_present: {e}")
             return False
     
     def _are_invalid_solids_found(self):
         try:
+            invalid_elements = []
             settings = self.bim_getters.get_geometry_engine()
 
             for element in self.elements_with_properties:
@@ -141,8 +146,8 @@ class GeometryDimensionalityChecks(BlockerChecks):
                         shape = ifcopenshell.geom.create_shape(settings, element)
                     except Exception as e:
                         invalid_elements.append((getattr(element, "GlobalId", "Unknown"), element.is_a(), f"Geometry Error: {e}"))
-                        return False
-            return True
+                        
+            return len(invalid_elements) > 0
         except Exception as e:
             print(f"Error in _are_invalid_solids_found: {e}")
             return False
@@ -228,10 +233,10 @@ class QuantityComputabilityChecks(BlockerChecks):
 # checker = CategorizationChecks(multi_model=True)
 # checker.run_checklist()
 
-# # GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
-# checker = GeometryDimensionalityChecks()
-# checker.run_checklist()
-
-# QuantityComputabilityChecks
-checker = QuantityComputabilityChecks()
+# GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
+checker = GeometryDimensionalityChecks()
 checker.run_checklist()
+
+# # QuantityComputabilityChecks
+# checker = QuantityComputabilityChecks()
+# checker.run_checklist()

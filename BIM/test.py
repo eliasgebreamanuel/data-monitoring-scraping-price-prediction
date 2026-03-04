@@ -18,7 +18,7 @@ if __name__ == "__main__":
 
     # bim_getters = BIMGetters(ifc_model)
     
-    # element_properties_list = bim_getters.list_elements_and_print_names()
+    element_properties_list = bim_getters.list_elements_and_print_names()
     # print(f"Elements: {element_properties_list}")
     # for element in element_properties_list:
     #     print(element)
@@ -57,20 +57,39 @@ if __name__ == "__main__":
     # check model upload timestamp
     # print("Model Upload Timestamp: ",ifc_model.header.file_name.description)
 
-    # # Get IFC Storeys with their respective elements
-    storeys = bim_getters.get_ifc_storeys()
-    master_elements = []
-    for storey in storeys:
-        print(f"Storey: {storey.Name}")
-        _,elements = bim_getters.get_elements_assigned_to_ifc_storey(storey.id())
-        master_elements.extend(elements)
-        # print(f"Elements: {elements}")
-        # for element in elements:
-        #     print(f"Element name: {element.Name}")
+    # # # Get IFC Storeys with their respective elements
+    # storeys = bim_getters.get_ifc_storeys()
+    # master_elements = []
+    # for storey in storeys:
+    #     print(f"Storey: {storey.Name}")
+    #     _,elements = bim_getters.get_elements_assigned_to_ifc_storey(storey.id())
+    #     master_elements.extend(elements)
+    #     # print(f"Elements: {elements}")
+    #     # for element in elements:
+    #     #     print(f"Element name: {element.Name}")
             
-        # print()
+    #     # print()
 
-    print(f"Master elements: {master_elements}")
+    # print(f"Master elements: {master_elements}")
 
     # Is element assigned to ifc storey
     # print(bim_getters.is_element_assigned_to_ifc_storey(24762))
+
+
+    # try:
+    #     invalid_elements = []
+    #     for element in element_properties_list:
+    #         element_dims = element['Properties']['BaseQuantities']
+    #         print(f"dimensions: ",Config.IFC_ELEMENTS_DIMENSION_MAPPING[element['IFC Type']])
+    #         break
+    #         # for dim in Config.IFC_ELEMENTS_DIMENSION_MAPPING[element['IFC Type']]:
+
+    #             # if element_dims[dim] == 0:
+    #             #     invalid_elements.append(element)
+        
+    #     # return invalid_elements.length > 0
+    # except Exception as e:
+    #     print(f"Error in _are_zero_dimensions_present: {e}")
+    #     # return False
+
+    print("Test")

@@ -24,3 +24,16 @@ class Config:
     
     IFC_DISCIPLINES = ["AR","ST","ME","EL","PL","ID"]
 
+    IFC_ELEMENTS_DIMENSION_MAPPING = {
+        "IfcWall": ["Length", "Width", "Height"],
+        "IfcWallStandardCase": ["Length", "Width", "Height"],
+        "IfcSlab": ["Perimeter"],
+        "IfcColumn": ["Length"],
+        "IfcRailing": ["Length"],
+        "IfcDoor": ["Height", "Width"],
+        "IfcWindow": ["Height", "Width"],
+        "IfcCurtainWall": ["Height", "Width"],
+    }
+
+    
+
