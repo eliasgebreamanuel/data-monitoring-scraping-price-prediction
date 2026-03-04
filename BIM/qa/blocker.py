@@ -156,76 +156,57 @@ class QuantityComputabilityChecks(BlockerChecks):
     def run_checklist(self):
         print(f"_do_elements_belong_to_valid_ifc_classes: {self._do_elements_belong_to_valid_ifc_classes()}")
         print(f"_are_required_quantities_computable: {self._are_required_quantities_computable()}")
+        print(f"_are_non_positive_quantities_present: {self._are_non_positive_quantities_present()}")
 
     def _do_elements_belong_to_valid_ifc_classes(self):
-        # Elements must be one of the supported classes (Wall, Slab, Column, Beam, Door, Window).
         try:
             elements_with_invalid_classes = []
             for element in self.elements_with_properties:
                 if element['IFC Type'] not in Config.SUPPORTED_IFC_CLASSES:
                     elements_with_invalid_classes.append({'Name':element['Name'], 'IFC Type':element['IFC Type']})
-    
-            print(f"Elements with invalid classes: {elements_with_invalid_classes}")
+            print(elements_with_invalid_classes)
             return len(elements_with_invalid_classes) == 0
         except Exception as e:
             print(f"Error in _do_elements_belong_to_valid_ifc_classes: {e}")
             return False
     
-    def _is_valid_element_geometry_present(self):
-        # Element geometry must be present and readable to compute quantities.
-        try:
-            for element in self.elements_with_properties:
-                element_geometry = self.bim_getters.get_element_geometry(element)
-                if element_geometry is None:
-                    return False
-                # TODO -- check if Depth, Width, Height are present and valid numbers
-                if element_geometry['Depth'] is None or element_geometry['Width'] is None or element_geometry['Height'] is None:
-                    return False
-                
-            # Check if Depth, Width, and Height are number types (int or float)
-            depth = element_geometry.get('Depth')
-            width = element_geometry.get('Width')
-            height = element_geometry.get('Height')
-            if not (isinstance(depth, (int, float)) and isinstance(width, (int, float)) and isinstance(height, (int, float))):
-                return False
-            return True
-        except Exception as e:
-            print(f"Error in _is_element_geometry_present: {e}")
-            return False
-    
     def _are_required_quantities_computable(self):
-        # Required quantity (length / area / volume) must be computable per element type.
         try:
             """
             Base quantities must be present and computable.
             JO would provide a short document
             """
             # iterate throught self.elements_with_properties and get the element by base quantity
+            invalid_elements = []
             for element in self.elements_with_properties:
-                print(f"element: {element}")
-                base_quantities = element['Properties']['BaseQuantities']
-                # iterate through the key:value pairs of base quantities and check if the value is a number and not None
-                for key, value in base_quantities.items():
-                    if value is None or not isinstance(value, (int, float)):
-                        print(f"element: {element['Name']} has a non-computable quantity: {key} = {value}")
-                        return False
-            return True
+                if element['IFC Type'] != 'IfcGrid':
+                    base_quantities = element['Properties']['BaseQuantities']
+                    # iterate through the key:value pairs of base quantities and check if the value is a number and not None
+                    for key, value in base_quantities.items():
+                        if value is None or not isinstance(value, (int, float)):
+                            print(f"element: {element['Name']} has a non-computable quantity: {key} = {value}")
+                            invalid_elements.append(element)
+            return len(invalid_elements) == 0
         except Exception as e:
             print(f"Error in _are_required_quantities_computable: {e}")
             return False
 
-    def _are_zero_quantities_present(self):
+    def _are_non_positive_quantities_present(self):
         # Quantities must not evaluate to zero.
                 # Element geometry must be present and readable to compute quantities.
         try:
+            invalid_elements = []
             for element in self.elements_with_properties:
-                element_geometry = self.bim_getters.get_element_geometry(element)
-                if element_geometry['Depth'] <= 0 or element_geometry['Width'] <= 0 or element_geometry['Height'] <= 0:
-                    return False
-            return True
+                if element['IFC Type'] != 'IfcGrid':
+                    base_qto = element['Properties']['BaseQuantities']
+                    for key, value in base_qto.items():
+                        if value <= 0:
+                            invalid_elements.append(element)
+            return len(invalid_elements) > 0
         except Exception as e:
             print(f"Error in _is_element_geometry_present: {e}")
-            return False
+            return True
+
     
 
 # in-file testing
@@ -233,10 +214,10 @@ class QuantityComputabilityChecks(BlockerChecks):
 # checker = CategorizationChecks(multi_model=True)
 # checker.run_checklist()
 
-# GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
-checker = GeometryDimensionalityChecks()
-checker.run_checklist()
-
-# # QuantityComputabilityChecks
-# checker = QuantityComputabilityChecks()
+# # GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
+# checker = GeometryDimensionalityChecks()
 # checker.run_checklist()
+
+# QuantityComputabilityChecks
+checker = QuantityComputabilityChecks()
+checker.run_checklist()
