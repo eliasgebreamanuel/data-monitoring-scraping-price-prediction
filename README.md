@@ -12,3 +12,8 @@ pip3 install -r requirements.txt
 ```
 python3 -m BIM.test
 ```
+
+4. Run BIM microservice
+```
+uvicorn BIM.main:app --reload
+```

@@ -7,3 +7,4 @@ element-classes.py
 test.py
 element-data.py
 *.json
+data/*

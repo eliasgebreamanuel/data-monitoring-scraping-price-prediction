@@ -1,1 +1,4 @@
 ifcopenshell
+fastapi
+uvicorn[standard]
+python-multipart
