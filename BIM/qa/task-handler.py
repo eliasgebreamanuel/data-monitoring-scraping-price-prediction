@@ -38,19 +38,24 @@ class TaskHandler:
         """Run blocker checks: placeholder response."""
         try:
             blocker_categorization_checker = BlockerCategorizationChecks()
-            blocker_categorization_checker.run_checklist()
-
-            geometry_dimensionality_checker = BlockerGeometryDimensionalityChecks()
-            geometry_dimensionality_checker.run_checklist()
+            categorization_qa_checks_response = blocker_categorization_checker.run_checklist()
             
+            geometry_dimensionality_checker = BlockerGeometryDimensionalityChecks()
+            geometry_dimensionality_qa_checks = geometry_dimensionality_checker.run_checklist()
+
             quantity_computability_checker = BlockerQuantityComputabilityChecks()            
-            quantity_computability_checker.run_checklist()
-            return {
-                "task_id": 1,
-                "name": "blocker_checks",
-                "status": "completed",
-                "message": "Placeholder response from blocker checks",
+            quantity_computability_qa_checks = quantity_computability_checker.run_checklist()
+
+            blocker_qa_checks_response = {
+                "Blocker Checks": {
+                    "categorization_qa_checks": categorization_qa_checks_response,
+                    "geometry_dimensionality_qa_checks": geometry_dimensionality_qa_checks,
+                    "quantity_computability_qa_checks": quantity_computability_qa_checks,
+                }
             }
+            print(f"blocker_qa_checks_response: {blocker_qa_checks_response}")
+            
+            return blocker_qa_checks_response
         except Exception as e:
             logger.exception("Blocker checks failed: %s", e)
             return {
@@ -174,7 +179,7 @@ class TaskHandler:
         """Run the workflow and print the single combined output."""
         try:
             result = self.run()
-            print(result)
+            # print(result)
         except TaskHandlerError as e:
             logger.error("TaskHandler failed: %s", e)
             print({"status": "error", "message": str(e)})

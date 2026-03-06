@@ -21,8 +21,10 @@ class BlockerChecks:
 
 class BlockerCategorizationChecks(BlockerChecks):
     def run_checklist(self):
-        print(f"_are_all_global_ids_unique",self._are_all_global_ids_unique())
-        print(f"Model has valid schema: ",self._does_model_has_valid_schema())
+        blocker_qa_checks_response = []
+        blocker_qa_checks_response.append(self._are_all_global_ids_unique())
+        blocker_qa_checks_response.append(self._does_model_has_valid_schema())
+        return blocker_qa_checks_response
 
 
     def _does_model_has_valid_schema(self):
@@ -60,9 +62,11 @@ class BlockerCategorizationChecks(BlockerChecks):
 
 class BlockerGeometryDimensionalityChecks(BlockerChecks):
     def run_checklist(self):
-        print(f"_are_elements_units_consistent: {self._are_elements_units_consistent()}")
-        print(f"_are_element_dimensions_positive: {self._are_element_dimensions_positive()}")
-        print(f"_are_all_solids_valid: {self._are_all_solids_valid()}")
+        blocker_qa_checks_response = []
+        blocker_qa_checks_response.append(self._are_elements_units_consistent())
+        blocker_qa_checks_response.append(self._are_element_dimensions_positive())
+        blocker_qa_checks_response.append(self._are_all_solids_valid())
+        return blocker_qa_checks_response
 
     def _are_elements_units_consistent(self):
         """
@@ -162,9 +166,11 @@ class BlockerGeometryDimensionalityChecks(BlockerChecks):
 
 class BlockerQuantityComputabilityChecks(BlockerChecks):
     def run_checklist(self):
-        print(f"_do_elements_belong_to_valid_ifc_classes: {self._do_elements_belong_to_valid_ifc_classes()}")
-        print(f"_are_required_quantities_computable: {self._are_required_quantities_computable()}")
-        print(f"_are_non_positive_quantities_present: {self._are_non_positive_quantities_present()}")
+        blocker_qa_checks_response = []
+        blocker_qa_checks_response.append(self._do_elements_belong_to_valid_ifc_classes())
+        blocker_qa_checks_response.append(self._are_required_quantities_computable())
+        blocker_qa_checks_response.append(self._are_non_positive_quantities_present())
+        return blocker_qa_checks_response
 
     def _do_elements_belong_to_valid_ifc_classes(self):
         try:
