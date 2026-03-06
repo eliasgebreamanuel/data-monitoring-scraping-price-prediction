@@ -4,6 +4,7 @@ import os
 from ..config import Config
 from ..utility.getters import BIMGetters
 
+from ..utility.qa_check_response import QACheckResponse
 
 class MajorChecks:
     """MAJOR-level checks: model size and quantity consistency across versions."""
@@ -13,9 +14,11 @@ class MajorChecks:
 
 
 # MOdel identity and version checks
-class ModelIdentityChecks(MajorChecks):
+class MajorModelIdentityChecks(MajorChecks):
     def run_checklist(self):
-        print(f"_is_model_size_within_limit: {self._is_model_size_within_limit()}")
+        major_qa_checks_response = []
+        major_qa_checks_response.append(self._is_model_size_within_limit())
+        return major_qa_checks_response
     
     def _is_model_size_within_limit(self):
         """
@@ -25,27 +28,27 @@ class ModelIdentityChecks(MajorChecks):
         try:
             if not hasattr(Config, "IFC_FILE_PATH") or not Config.IFC_FILE_PATH:
                 print("IFC file path is not set in Config.")
-                return False
+                return QACheckResponse.failure(Config.MAJOR, [], "IFC file path is not set in Config.", None)
 
             file_path = Config.IFC_FILE_PATH
             if not os.path.isfile(file_path):
                 print(f"IFC file not found at path: {file_path}")
-                return False
+                return QACheckResponse.failure(Config.MAJOR, [], "IFC file not found at path: {file_path}", None)
             
             file_size_bytes = os.path.getsize(file_path)
             file_size_mb = file_size_bytes / (1024 * 1024)
             
             if file_size_mb > 100:
                 print(f"Model size is too large: {file_size_mb:.2f} MB (limit is 100 MB).")
-                return False
-            return True
+                return QACheckResponse.failure(Config.MAJOR, [], "Model size is too large: {file_size_mb:.2f} MB (limit is 100 MB).", None)
+            return QACheckResponse.success(Config.MAJOR, [], "Model size is within limit", None)
         except Exception as e:
             print(f"Error in _is_model_size_within_limit: {e}")
-            return False
+            return QACheckResponse.failure(Config.MAJOR, [], "Error in _is_model_size_within_limit", None)
         
 
 # Quantity computability checks
-class QuantityComputabilityChecks(MajorChecks):
+class MajorQuantityComputabilityChecks(MajorChecks):
     def run_checklist(self):
         pass
     

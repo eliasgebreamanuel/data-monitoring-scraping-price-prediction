@@ -10,7 +10,7 @@ import time
 
 
 from .blocker import *
-# from .major import *
+from .major import *
 # from .minor import *
 # from .warning import *
 
@@ -53,35 +53,32 @@ class TaskHandler:
                     "quantity_computability_qa_checks": quantity_computability_qa_checks,
                 }
             }
-            print(f"blocker_qa_checks_response: {blocker_qa_checks_response}")
             
             return blocker_qa_checks_response
         except Exception as e:
             logger.exception("Blocker checks failed: %s", e)
-            return {
-                "task_id": 1,
-                "name": "blocker_checks",
-                "status": "error",
-                "message": str(e),
-            }
+            return None
 
     def _run_major_check(self) -> dict:
         """Run major check: placeholder response."""
         try:
-            return {
-                "task_id": 2,
-                "name": "major_check",
-                "status": "completed",
-                "message": "Placeholder response from major check",
+            major_model_identity_checks = MajorModelIdentityChecks()
+            model_identity_qa_checks = major_model_identity_checks.run_checklist()
+
+            major_quantity_computability_checks = MajorQuantityComputabilityChecks()
+            quantity_computability_qa_checks = major_quantity_computability_checks.run_checklist()
+
+            major_qa_checks_response = {
+                "Major Checks": {
+                    "model_identity_qa_checks": model_identity_qa_checks,
+                    "quantity_computability_qa_checks": quantity_computability_qa_checks,
+                }
             }
+
+            return major_qa_checks_response
         except Exception as e:
             logger.exception("Major check failed: %s", e)
-            return {
-                "task_id": 2,
-                "name": "major_check",
-                "status": "error",
-                "message": str(e),
-            }
+            return None
 
     def _run_minor_checks(self) -> dict:
         """Run minor checks: placeholder response."""
