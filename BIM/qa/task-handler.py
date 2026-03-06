@@ -43,8 +43,8 @@ class TaskHandler:
             geometry_dimensionality_checker = BlockerGeometryDimensionalityChecks()
             geometry_dimensionality_checker.run_checklist()
             
-            # quantity_computability_checker = BlockerQuantityComputabilityChecks()            
-            # quantity_computability_checker.run_checklist()
+            quantity_computability_checker = BlockerQuantityComputabilityChecks()            
+            quantity_computability_checker.run_checklist()
             return {
                 "task_id": 1,
                 "name": "blocker_checks",

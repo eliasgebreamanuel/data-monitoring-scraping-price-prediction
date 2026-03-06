@@ -62,7 +62,7 @@ class BlockerGeometryDimensionalityChecks(BlockerChecks):
     def run_checklist(self):
         print(f"_are_elements_units_consistent: {self._are_elements_units_consistent()}")
         print(f"_are_element_dimensions_positive: {self._are_element_dimensions_positive()}")
-        print(f"_are_invalid_solids_found: {self._are_invalid_solids_found()}")
+        print(f"_are_all_solids_valid: {self._are_all_solids_valid()}")
 
     def _are_elements_units_consistent(self):
         """
@@ -140,7 +140,7 @@ class BlockerGeometryDimensionalityChecks(BlockerChecks):
             print(f"_are_element_dimensions_positive : Error in _are_element_dimensions_positive: {e}")
             return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_element_dimensions_positive", None)    
     
-    def _are_invalid_solids_found(self):
+    def _are_all_solids_valid(self):
         try:
             invalid_elements = []
             settings = self.bim_getters.get_geometry_engine()
@@ -150,12 +150,15 @@ class BlockerGeometryDimensionalityChecks(BlockerChecks):
                     try:
                         shape = ifcopenshell.geom.create_shape(settings, element)
                     except Exception as e:
-                        invalid_elements.append((getattr(element, "GlobalId", "Unknown"), element.is_a(), f"Geometry Error: {e}"))
+                        invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "geometry_error": e})
                         
-            return len(invalid_elements) > 0
+            if len(invalid_elements) == 0:
+                return QACheckResponse.success(Config.BLOCKER, [], "All solids are valid", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Invalid solids found", None)
         except Exception as e:
-            print(f"_are_invalid_solids_found : Error in _are_invalid_solids_found: {e}")
-            return False
+            print(f"_are_all_solids_valid : Error in _are_all_solids_valid: {e}")
+            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_all_solids_valid", None)
 
 class BlockerQuantityComputabilityChecks(BlockerChecks):
     def run_checklist(self):
@@ -168,12 +171,15 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
             elements_with_invalid_classes = []
             for element in self.elements_with_properties:
                 if element['IFC Type'] not in Config.SUPPORTED_IFC_CLASSES:
-                    elements_with_invalid_classes.append({'Name':element['Name'], 'IFC Type':element['IFC Type']})
-            print(elements_with_invalid_classes)
-            return len(elements_with_invalid_classes) == 0
+                    elements_with_invalid_classes.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "ifc_type": element['IFC Type']})
+
+            if len(elements_with_invalid_classes) == 0:
+                return QACheckResponse.success(Config.BLOCKER, [], "All elements belong to valid IFC classes", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, elements_with_invalid_classes, "Elements belong to invalid IFC classes", None)
         except Exception as e:
             print(f"_do_elements_belong_to_valid_ifc_classes : Error in _do_elements_belong_to_valid_ifc_classes: {e}")
-            return False
+            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _do_elements_belong_to_valid_ifc_classes", None)
     
     def _are_required_quantities_computable(self):
         try:
@@ -190,11 +196,14 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
                     for key, value in base_quantities.items():
                         if value is None or not isinstance(value, (int, float)):
                             print(f"element: {element['Name']} has a non-computable quantity: {key} = {value}")
-                            invalid_elements.append(element)
-            return len(invalid_elements) == 0
+                            invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "quantity": key, "value": value})
+            if len(invalid_elements) == 0:
+                return QACheckResponse.success(Config.BLOCKER, [], "All required quantities are computable", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Required quantities are not computable", None)
         except Exception as e:
             print(f"_are_required_quantities_computable : Error in _are_required_quantities_computable: {e}")
-            return False
+            return QACheckResponse.failure(Config.BLOCKER, [],"Error in _are_required_quantities_computable", None)
 
     def _are_non_positive_quantities_present(self):
         # Quantities must not evaluate to zero.
@@ -206,23 +215,11 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
                     base_qto = element['Properties']['BaseQuantities']
                     for key, value in base_qto.items():
                         if value <= 0:
-                            invalid_elements.append(element)
-            return len(invalid_elements) > 0
+                            invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "quantity": key, "value": value})
+            if len(invalid_elements) == 0:
+                return QACheckResponse.success(Config.BLOCKER, [], "All non-positive quantities are present", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Non-positive quantities are present", None)
         except Exception as e:
             print(f"_are_non_positive_quantities_present : Error in _are_non_positive_quantities_present: {e}")
-            return True
-
-    
-
-# in-file testing
-# # CategorizationChecks
-# checker = CategorizationChecks(multi_model=True)
-# checker.run_checklist()
-
-# # GeometryDimensionalityChecks -- there is an issue with _are_zero_dimensions_present
-# checker = GeometryDimensionalityChecks()
-# checker.run_checklist()
-
-# # QuantityComputabilityChecks
-# checker = QuantityComputabilityChecks()
-# checker.run_checklist()
+            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_non_positive_quantities_present", None)
