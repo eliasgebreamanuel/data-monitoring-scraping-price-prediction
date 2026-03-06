@@ -37,7 +37,9 @@ class Config:
     VERSION_REGEX = r"v\d+"
     IFC_LOCATION = ["Int","Ext"]
 
-    # curtainwall, door, window
-
+    BLOCKER = 'BLOCKER'
+    MAJOR = 'MAJOR'
+    MINOR = 'MINOR'
+    WARNING = 'WARNING'
     
 

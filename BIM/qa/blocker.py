@@ -3,6 +3,7 @@
 import re
 from ..utility.getters import BIMGetters
 from ..config import Config
+from ..utility.qa_check_response import QACheckResponse
 
 
 class BlockerChecks:
@@ -18,9 +19,9 @@ class BlockerChecks:
             self.elements_with_properties_v2 = self.bim_getters_v2.list_elements_and_print_names()
 
 
-class CategorizationChecks(BlockerChecks):
+class BlockerCategorizationChecks(BlockerChecks):
     def run_checklist(self):
-        print(f"Duplicate Global Ids found: ",self._are_duplicate_global_ids_present())
+        print(f"_are_all_global_ids_unique",self._are_all_global_ids_unique())
         print(f"Model has valid schema: ",self._does_model_has_valid_schema())
 
 
@@ -28,35 +29,39 @@ class CategorizationChecks(BlockerChecks):
         try:
             ifc_schema = self.ifc_model.schema
             if ifc_schema == Config.VALID_IFC_SCHEMA:
-                return True
-            
-            return False
+                return QACheckResponse.success(Config.BLOCKER, [], "Model has valid schema", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, [], "Model has invalid schema", None)
         except Exception as e:
-            print(f"Error in _do_all_elements_contain_valid_schema: {e}")
-            return False
+            print(f"_does_model_has_valid_schema : Error in _do_all_elements_contain_valid_schema: {e}")
+            return QACheckResponse.failure(Config.BLOCKER, None, None, "Error in _does_model_has_valid_schema", None)
     
-    def _are_duplicate_global_ids_present(self):
+    def _are_all_global_ids_unique(self):
         try:
             # Return True if any GlobalId appears more than once
             seen_global_ids = set()
+            duplicate_global_ids = []
             for element in self.elements_with_properties:
                 gid = element.get('GlobalId')
                 if gid is None:
                     continue
                 if gid in seen_global_ids:
-                    return True
+                    douplicate_global_ids.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": gid})
                 seen_global_ids.add(gid)
-            return False
+            
+            if len(duplicate_global_ids) == 0:
+                return QACheckResponse.success(Config.BLOCKER, [], "All Global Ids are unique", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, duplicate_global_ids, "Duplicate Global Ids found", None)
         except Exception as e:
-            print(f"Error in _are_duplicate_global_ids_present: {e}")
-            return False
+            print(f"_are_duplicate_global_ids_present :Error in _are_duplicate_global_ids_present: {e}")
+            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_duplicate_global_ids_present", None)
 
 
-class GeometryDimensionalityChecks(BlockerChecks):
+class BlockerGeometryDimensionalityChecks(BlockerChecks):
     def run_checklist(self):
         print(f"_are_elements_units_consistent: {self._are_elements_units_consistent()}")
-        print(f"_are_negative_dimensions_present: {self._are_negative_dimensions_present()}")
-        print(f"_are_zero_dimensions_present: {self._are_zero_dimensions_present()}")
+        print(f"_are_element_dimensions_positive: {self._are_element_dimensions_positive()}")
         print(f"_are_invalid_solids_found: {self._are_invalid_solids_found()}")
 
     def _are_elements_units_consistent(self):
@@ -67,8 +72,8 @@ class GeometryDimensionalityChecks(BlockerChecks):
         try:
             length_unit = self.bim_getters.get_model_length_unit()
             area_unit = self.bim_getters.get_model_area_unit()
+            
             volume_unit = self.bim_getters.get_model_volume_unit()
-
             invalid_elements = []
             
             if length_unit is None or area_unit is None or volume_unit is None:
@@ -83,57 +88,57 @@ class GeometryDimensionalityChecks(BlockerChecks):
                 # Check length dimensions
                 for dim in ['Depth', 'Width', 'Height']:
                     unit_key = f"{dim}Unit"
+            
                     if unit_key in base_quantities:
                         if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(length_unit).lower():
-                            invalid_elements.append(element)
+                            invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "dimension": dim, "value": base_quantities[unit_key]})
 
                 # Check area-related quantities
                 for area_dim in ['OuterSurfaceArea', 'GrossSideArea', 'NetSideArea', 'CrossSectionArea']:
                     unit_key = f"{area_dim}Unit"
+            
                     if unit_key in base_quantities:
                         if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(area_unit).lower():
-                            invalid_elements.append(element)
+                            invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "dimension": area_dim, "value": base_quantities[unit_key]})
 
                 # Check volume-related quantities
                 for vol_dim in ['GrossVolume', 'NetVolume']:
                     unit_key = f"{vol_dim}Unit"
+            
                     if unit_key in base_quantities:
                         if base_quantities[unit_key] is not None and str(base_quantities[unit_key]).lower() != str(volume_unit).lower():
-                            invalid_elements.append(element)
+                            invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "dimension": vol_dim, "value": base_quantities[unit_key]})
 
             # If all checked units are consistent, or none specified, return True
-            return len(invalid_elements) == 0
+            if len(invalid_elements) == 0:
+                return QACheckResponse.success(Config.BLOCKER, [], "All element units are consistent", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Element units are not consistent", None)
         except Exception as e:
-            return len(invalid_elements) > 0
+            print(f"_are_elements_units_consistent : Error in _are_elements_units_consistent: {e}")
+            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_elements_units_consistent", None)
 
 
-    def _are_zero_dimensions_present(self):
+    def _are_element_dimensions_positive(self):
         try:
             invalid_elements = []
+            
             for element in self.elements_with_properties:
                 if element['IFC Type'] != 'IfcGrid':
                     element_dims = element['Properties']['BaseQuantities']
+                    
                     for dim in Config.IFC_ELEMENTS_DIMENSION_MAPPING[element['IFC Type']]:
-                        if element_dims[dim] == 0:
-                            invalid_elements.append(element)
-            return len(invalid_elements) > 0
+                        if element_dims[dim] <= 0:
+                            invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId'], "dimension": dim, "value": element_dims[dim]})
+            
+            if len(invalid_elements) == 0:
+                return QACheckResponse.success(Config.BLOCKER, [], "All element dimensions are positive", None)
+            else:
+                return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Element dimensions are not positive", None)
+        
         except Exception as e:
-            print(f"Error in _are_zero_dimensions_present: {e}")
-            return False
-
-    def _are_negative_dimensions_present(self):
-        try:
-            invalid_elements = []
-            for element in self.elements_with_properties:
-                if element['IFC Type'] != 'IfcGrid':
-                    element_dims = element['Properties']['BaseQuantities']
-                    for dim in Config.IFC_ELEMENTS_DIMENSION_MAPPING[element['IFC Type']]:
-                        if element_dims[dim] < 0:
-                            invalid_elements.append(element)
-            return len(invalid_elements) > 0
-        except Exception as e:
-            print(f"Error in _are_zero_dimensions_present: {e}")
-            return False
+            print(f"_are_element_dimensions_positive : Error in _are_element_dimensions_positive: {e}")
+            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_element_dimensions_positive", None)    
     
     def _are_invalid_solids_found(self):
         try:
@@ -149,10 +154,10 @@ class GeometryDimensionalityChecks(BlockerChecks):
                         
             return len(invalid_elements) > 0
         except Exception as e:
-            print(f"Error in _are_invalid_solids_found: {e}")
+            print(f"_are_invalid_solids_found : Error in _are_invalid_solids_found: {e}")
             return False
 
-class QuantityComputabilityChecks(BlockerChecks):
+class BlockerQuantityComputabilityChecks(BlockerChecks):
     def run_checklist(self):
         print(f"_do_elements_belong_to_valid_ifc_classes: {self._do_elements_belong_to_valid_ifc_classes()}")
         print(f"_are_required_quantities_computable: {self._are_required_quantities_computable()}")
@@ -167,7 +172,7 @@ class QuantityComputabilityChecks(BlockerChecks):
             print(elements_with_invalid_classes)
             return len(elements_with_invalid_classes) == 0
         except Exception as e:
-            print(f"Error in _do_elements_belong_to_valid_ifc_classes: {e}")
+            print(f"_do_elements_belong_to_valid_ifc_classes : Error in _do_elements_belong_to_valid_ifc_classes: {e}")
             return False
     
     def _are_required_quantities_computable(self):
@@ -188,7 +193,7 @@ class QuantityComputabilityChecks(BlockerChecks):
                             invalid_elements.append(element)
             return len(invalid_elements) == 0
         except Exception as e:
-            print(f"Error in _are_required_quantities_computable: {e}")
+            print(f"_are_required_quantities_computable : Error in _are_required_quantities_computable: {e}")
             return False
 
     def _are_non_positive_quantities_present(self):
@@ -204,7 +209,7 @@ class QuantityComputabilityChecks(BlockerChecks):
                             invalid_elements.append(element)
             return len(invalid_elements) > 0
         except Exception as e:
-            print(f"Error in _is_element_geometry_present: {e}")
+            print(f"_are_non_positive_quantities_present : Error in _are_non_positive_quantities_present: {e}")
             return True
 
     
@@ -218,6 +223,6 @@ class QuantityComputabilityChecks(BlockerChecks):
 # checker = GeometryDimensionalityChecks()
 # checker.run_checklist()
 
-# QuantityComputabilityChecks
-checker = QuantityComputabilityChecks()
-checker.run_checklist()
+# # QuantityComputabilityChecks
+# checker = QuantityComputabilityChecks()
+# checker.run_checklist()
