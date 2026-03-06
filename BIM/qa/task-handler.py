@@ -12,7 +12,7 @@ import time
 from .blocker import *
 from .major import *
 from .minor import *
-# from .warning import *
+from .warning import *
 
 class TaskHandlerError(Exception):
     """Raised when the task handler fails critically."""
@@ -95,7 +95,6 @@ class TaskHandler:
                     "categorization_qa_checks": categorization_qa_checks,
                 }
             }
-            print(f"minor_qa_checks_response: {minor_qa_checks_response}")
             return minor_qa_checks_response
         except Exception as e:
             logger.exception("Minor checks failed: %s", e)
@@ -103,20 +102,22 @@ class TaskHandler:
     def _run_warning_checks(self) -> dict:
         """Run warning checks: placeholder response."""
         try:
-            return {
-                "task_id": 4,
-                "name": "warning_checks",
-                "status": "completed",
-                "message": "Placeholder response from warning checks",
+            warning_model_identity_checks = WarningModelIdentityChecks()
+            model_identity_qa_checks = warning_model_identity_checks.run_checklist()
+
+            warning_categorization_checks = WarningCategorizationChecks()
+            categorization_qa_checks = warning_categorization_checks.run_checklist()
+
+            warning_qa_checks_response = {
+                "Warning Checks": {
+                    "model_identity_qa_checks": model_identity_qa_checks,
+                    "categorization_qa_checks": categorization_qa_checks,
+                }
             }
+            return warning_qa_checks_response
         except Exception as e:
             logger.exception("Warning checks failed: %s", e)
-            return {
-                "task_id": 4,
-                "name": "warning_checks",
-                "status": "error",
-                "message": str(e),
-            }
+            return None
 
     def run(self) -> dict:
         """

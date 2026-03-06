@@ -2,6 +2,7 @@ from ..utility.getters import BIMGetters
 from ..config import Config
 import re
 import traceback
+from ..utility.qa_check_response import QACheckResponse
 
 class WarningChecks:
     def __init__(self, bim_getters=None):
@@ -9,7 +10,7 @@ class WarningChecks:
         self.bim_getters = BIMGetters(self.ifc_model)
         self.elements = self.bim_getters.list_elements_and_print_names()
 
-class ModelIdentityChecks(WarningChecks):
+class WarningModelIdentityChecks(WarningChecks):
     def run_checklist(self):
         print(f"_is_file_name_compliant: {self._is_file_name_compliant()}")
         print(f"_is_version_compliant: {self._is_version_compliant()}")
@@ -24,7 +25,7 @@ class ModelIdentityChecks(WarningChecks):
 
             if len(parts) < 5:
                 print("Error: File name does not have enough underscore-separated parts.")
-                return False
+                return QACheckResponse.failure(Config.WARNING, [], "File name does not have enough underscore-separated parts.", None)
             project_id = parts[0]
             phase = parts[1]
             
@@ -36,29 +37,29 @@ class ModelIdentityChecks(WarningChecks):
             
             if not project_id:
                 print("Error: Project ID is required.")
-                return False
+                return QACheckResponse.failure(Config.WARNING, [], "Project ID is required.", None)
 
             if phase not in Config.IFC_PHASES:
                 print(f"phase: {phase} not in {Config.IFC_PHASES}")
                 print("Error: Phase is not valid.")
-                return False
+                return QACheckResponse.failure(Config.WARNING, [], "Phase is not valid.", None)
 
             if discipline not in Config.IFC_DISCIPLINES:
                 print("Error: Discipline is not valid.")
-                return False
+                return QACheckResponse.failure(Config.WARNING, [], "Discipline is not valid.", None)
 
             if not date:
                 print("Error: Date is required.")
-                return False
+                return QACheckResponse.failure(Config.WARNING, [], "Date is required.", None)
                 
             if not version:
                 print("Error: Version is required.")
-                return False
+                return QACheckResponse.failure(Config.WARNING, [], "Version is required.", None)
 
-            return True
+            return QACheckResponse.success(Config.WARNING, [], "File name is compliant.", None)
         except Exception as e:
             print(f"Error checking file name compliance: {e}")
-            return False
+            return QACheckResponse.failure(Config.WARNING, [], "Error checking file name compliance", None)
 
     def _is_version_compliant(self):
         try:
@@ -67,15 +68,15 @@ class ModelIdentityChecks(WarningChecks):
 
             # perform a regular expression check to see if the version follows the format v[number]
             if re.match(Config.VERSION_REGEX, version):
-                return True
+                return QACheckResponse.success(Config.WARNING, [], "Version is compliant.", None)
             else:
                 print("Error: Version does not follow the format v[number]")
-                return False
+                return QACheckResponse.failure(Config.WARNING, [], "Version does not follow the format v[number]", None)
         except Exception as e:
             print(f"Error checking version compliance: {e}")
-            return False
+            return QACheckResponse.failure(Config.WARNING, [], "Error checking version compliance", None)
 
-class CategorizationChecks(WarningChecks):
+class WarningCategorizationChecks(WarningChecks):
     def run_checklist(self):
         print(f"_are_element_names_valid: {self._are_element_names_valid()}")
 
@@ -95,18 +96,18 @@ class CategorizationChecks(WarningChecks):
                     element_name = element['Name'].split(":")[1]
                     parts = element_name.split("_")
                 except Exception as e:
-                    invalid_elements.append(element)
+                    invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                     continue
 
 
                 if len(parts) != 4:
                     print(f"Error: Element name does not have enough underscore-separated parts.")
-                    invalid_elements.append(element)
+                    invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                     continue
 
                 if parts[0] not in Config.IFC_DISCIPLINES:
                     print(f"Error: Discipline is not valid.")
-                    invalid_elements.append(element)
+                    invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                     continue
 
                 if element['IFC Type'] in ['IfcWallStandardCase']:
@@ -114,19 +115,19 @@ class CategorizationChecks(WarningChecks):
                     # location
                     if parts[1] not in Config.IFC_LOCATION:
                         print(f"Error: Location is not valid.")
-                        invalid_elements.append(element)
+                        invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                         continue
 
                     # material
                     if not parts[2]:
                         print(f"Error: Type is required.")
-                        invalid_elements.append(element)
+                        invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                         continue
                     
                     # dimension
                     if not parts[3]:
                         print(f"Error: Number is required.")
-                        invalid_elements.append(element)
+                        invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                         continue
                 
                 else:
@@ -134,46 +135,35 @@ class CategorizationChecks(WarningChecks):
                     # Element
                     if not parts[1]:
                         print(f"Error: Element is required.")
-                        invalid_elements.append(element)
+                        invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                         continue
 
                     # Material
                     if not parts[2]:
                         print(f"Error: Material is required.")
-                        invalid_elements.append(element)
+                        invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                         continue
                     
                     # Dimension
                     if not parts[3]:
                         print(f"Error: Dimension is required.")
-                        invalid_elements.append(element)
+                        invalid_elements.append({"element_id": element['Element ID'], "element_name": element['Name'], "global_id": element['GlobalId']})
                         continue
             
             print(f"invalid_elements: {invalid_elements}")
-            return len(invalid_elements) > 0                
+            if len(invalid_elements) > 0:
+                return QACheckResponse.failure(Config.WARNING, invalid_elements, "Element names are not valid", None)
+            else:
+                return QACheckResponse.success(Config.WARNING, [], "Element names are valid", None)
         except Exception as e:
             print(f"Error checking element names validity: {e}")
-            return False
+            return QACheckResponse.failure(Config.WARNING, [], "Error checking element names validity", None)
 
 
-class GeometryDimensionalityChecks(WarningChecks):
+class WarningGeometryDimensionalityChecks(WarningChecks):
     def run_checklist(self):
         pass
 
-class QuantityComputabilityChecks(WarningChecks):
+class WarningQuantityComputabilityChecks(WarningChecks):
     def run_checklist(self):
         pass
-
-# Testing
-if __name__ == "__main__":
-    # geometry_dimensionality_checks = GeometryDimensionalityChecks()
-    # geometry_dimensionality_checks.run_checklist()
-
-    # quantity_computability_checks = QuantityComputabilityChecks()
-    # quantity_computability_checks.run_checklist()
-
-    # model_identity_checks = ModelIdentityChecks()
-    # model_identity_checks.run_checklist()
-
-    categorization_checks = CategorizationChecks()
-    categorization_checks.run_checklist()
