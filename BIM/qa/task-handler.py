@@ -11,7 +11,7 @@ import time
 
 from .blocker import *
 from .major import *
-# from .minor import *
+from .minor import *
 # from .warning import *
 
 class TaskHandlerError(Exception):
@@ -83,21 +83,23 @@ class TaskHandler:
     def _run_minor_checks(self) -> dict:
         """Run minor checks: placeholder response."""
         try:
-            return {
-                "task_id": 3,
-                "name": "minor_checks",
-                "status": "completed",
-                "message": "Placeholder response from minor checks",
+            minor_model_identity_checks = MinorModelIdentityChecks()
+            model_identity_qa_checks = minor_model_identity_checks.run_checklist()
+
+            minor_categorization_checks = MinorCategorizationChecks()
+            categorization_qa_checks = minor_categorization_checks.run_checklist()
+
+            minor_qa_checks_response = {
+                "Minor Checks": {
+                    "model_identity_qa_checks": model_identity_qa_checks,
+                    "categorization_qa_checks": categorization_qa_checks,
+                }
             }
+            print(f"minor_qa_checks_response: {minor_qa_checks_response}")
+            return minor_qa_checks_response
         except Exception as e:
             logger.exception("Minor checks failed: %s", e)
-            return {
-                "task_id": 3,
-                "name": "minor_checks",
-                "status": "error",
-                "message": str(e),
-            }
-
+            return None
     def _run_warning_checks(self) -> dict:
         """Run warning checks: placeholder response."""
         try:
