@@ -172,19 +172,14 @@ class TaskHandler:
             combined.append(response)
         return combined
 
-        # combined = {
-        #     "message": "All subtasks completed" if not has_errors else "Completed with errors",
-        #     "count": len(responses),
-        #     "errors": errors if errors else None,
-        #     "results": responses,
-        # }
         return combined
 
     def run_and_print(self) -> None:
         """Run the workflow and print the single combined output."""
         try:
             result = self.run()
-            print(result)
+            # print(result)
+            return result
         except TaskHandlerError as e:
             logger.error("TaskHandler failed: %s", e)
             print({"status": "error", "message": str(e)})
@@ -193,7 +188,7 @@ class TaskHandler:
             print({"status": "error", "message": str(e)})
 
 
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    handler = TaskHandler()
-    handler.run_and_print()
+# if __name__ == "__main__":
+#     logging.basicConfig(level=logging.INFO)
+#     handler = TaskHandler()
+#     handler.run_and_print()

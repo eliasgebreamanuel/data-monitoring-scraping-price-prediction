@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Request, File, UploadFile, HTTPException
 from fastapi.responses import JSONResponse
+from .task_handler import TaskHandler
 
 qa_router = APIRouter(prefix="/bim/qa", tags=["QA"])
 
@@ -25,8 +26,11 @@ async def check(file: UploadFile = File(...)):
             status_code=400,
             detail="File must not be empty.",
         )
+    task_handler = TaskHandler()
+    result = task_handler.run_and_print()
     return JSONResponse({
         "message": "Check complete.",
         "filename": file.filename or "unknown",
         "size": len(contents),
+        "result": result,
     })
