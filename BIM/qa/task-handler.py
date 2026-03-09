@@ -142,7 +142,7 @@ class TaskHandler:
                             responses.append(
                                 {
                                     "task_id": idx + 1,
-                                    "name": self._subtasks[idx].__name__,
+                                    "name": self._subtasks[idx].__name__, 
                                     "status": "error",
                                     "message": "Invalid response type",
                                 }
@@ -167,19 +167,24 @@ class TaskHandler:
         responses.sort(key=lambda r: r.get("task_id", 0))
         has_errors = any(r.get("status") == "error" for r in responses)
 
-        combined = {
-            "message": "All subtasks completed" if not has_errors else "Completed with errors",
-            "count": len(responses),
-            "errors": errors if errors else None,
-            "results": responses,
-        }
+        combined = []
+        for response in responses:
+            combined.append(response)
+        return combined
+
+        # combined = {
+        #     "message": "All subtasks completed" if not has_errors else "Completed with errors",
+        #     "count": len(responses),
+        #     "errors": errors if errors else None,
+        #     "results": responses,
+        # }
         return combined
 
     def run_and_print(self) -> None:
         """Run the workflow and print the single combined output."""
         try:
             result = self.run()
-            # print(result)
+            print(result)
         except TaskHandlerError as e:
             logger.error("TaskHandler failed: %s", e)
             print({"status": "error", "message": str(e)})

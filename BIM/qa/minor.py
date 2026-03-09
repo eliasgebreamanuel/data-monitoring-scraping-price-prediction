@@ -10,7 +10,9 @@ class MinorChecks:
 
 class MinorModelIdentityChecks(MinorChecks):
     def run_checklist(self):
-        print(f"_is_author_present: {self._is_author_present()}")
+        minor_qa_checks_response = []
+        minor_qa_checks_response.append(self._is_author_present())
+        return minor_qa_checks_response
 
     def _is_author_present(self):
         # User ID / role
@@ -26,7 +28,9 @@ class MinorModelIdentityChecks(MinorChecks):
 
 class MinorCategorizationChecks(MinorChecks):
     def run_checklist(self):
-        print(f"_are_elements_assigned_to_ifc_storey: {self._are_elements_assigned_to_ifc_storey()}")
+        minor_qa_checks_response = []
+        minor_qa_checks_response.append(self._are_elements_assigned_to_ifc_storey())
+        return minor_qa_checks_response
 
     def _are_elements_assigned_to_ifc_storey(self):
         #  Elements Assigned to Building Story - IFC elements must be contained in an IfcBuildingStorey.
