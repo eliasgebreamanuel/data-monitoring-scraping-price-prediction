@@ -7,3 +7,6 @@ element-classes.py
 test.py
 element-data.py
 *.json
+**/__pycache__/
+env/
+.env

@@ -12,3 +12,13 @@ pip3 install -r requirements.txt
 ```
 python3 -m BIM.test
 ```
+
+4. Run QA report Main 
+```
+python -m BIM.qa_main
+```
+
+5. Run QA report test
+```
+python -m pytest BIM/test_qa.py 
+```
