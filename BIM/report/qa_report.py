@@ -12,7 +12,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 
-import BIM.config as cfg
+from ..config import Config as cfg
 
 from ..utility.logger import get_logger
 from .report import Report
@@ -144,7 +144,10 @@ class QAReport(Report):
 
         for raw_category_name, checks in categories.items():
 
-            if not checks:
+            table_data = self._build_category_table_data(checks)
+
+            if len(table_data) == 1:
+
                 continue
 
             rendered_any_category = True
@@ -153,16 +156,6 @@ class QAReport(Report):
 
             elements.append(self.create_normal_text(f"• {pretty_name}"))
             elements.append(Spacer(1, cfg.QA_CATEGORY_SPACER_HEIGHT))
-
-            table_data = self._build_category_table_data(checks)
-
-            if len(table_data) == 1:
-
-                elements.append(self.create_normal_text("No checks found"))
-                elements.append(
-                    Spacer(1, cfg.QA_AFTER_CATEGORY_TABLE_SPACER_HEIGHT)
-                )
-                continue
 
             elements.append(self._build_category_table(table_data))
 
@@ -178,28 +171,26 @@ class QAReport(Report):
 
             categories = severity_to_categories.get(severity_label)
 
+            if not categories or not isinstance(categories, dict):
+                continue
+
+            # Check if this severity actually has any non-empty checks
+            has_any_checks = False
+            for checks in categories.values():
+                for check in checks or []:
+                    if isinstance(check, dict) and (check.get("data") or []):
+                        has_any_checks = True
+                        break
+                if has_any_checks:
+                    break
+
+            if not has_any_checks:
+                continue
+
             elements.append(self.create_heading(2, severity_label))
             elements.append(Spacer(1, cfg.QA_SEVERITY_SPACER_HEIGHT))
 
-            if not categories or not isinstance(categories, dict):
-
-                elements.append(self.create_normal_text("No checks found"))
-
-                elements.append(
-                    Spacer(1, cfg.QA_AFTER_SEVERITY_EMPTY_SPACER_HEIGHT)
-                )
-
-                continue
-
-            rendered = self._process_categories(elements, categories)
-
-            if not rendered:
-
-                elements.append(self.create_normal_text("No checks found"))
-
-                elements.append(
-                    Spacer(1, cfg.QA_AFTER_SEVERITY_EMPTY_SPACER_HEIGHT)
-                )
+            self._process_categories(elements, categories)
 
     # Main PDF generation
 

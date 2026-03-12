@@ -8,7 +8,8 @@ class Config:
     # IFC_FILE_PATH = os.getcwd() + "/BIM/models/Anna_Rossi _AR_CON_20260223_V01.ifc"
     # IFC_FILE_PATH = os.getcwd() + "/BIM/models/ANR_CON_AR_20260227_v1.1.ifc"
 
-    # Valid ifc filename model
+    # Valid IFC filename model
+    # Make sure the file "ANR_CON_AR_20260303.ifc" exists under BIM/models.
     IFC_FILE_PATH = os.getcwd() + "/BIM/models/" + "ANR_CON_AR_20260303_v2.ifc"
 
 
@@ -86,3 +87,5 @@ class Config:
             ("WORDWRAP", (0, 0), (-1, -1), "CJK"),
             ("LEFTPADDING", (0, 0), (-1, -1), QA_TABLE_LEFT_PADDING),
     ]
+
+REPORT_FILE_PATH = Config.REPORT_FILE_PATH
