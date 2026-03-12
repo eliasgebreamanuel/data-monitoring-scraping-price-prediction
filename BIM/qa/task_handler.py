@@ -186,9 +186,3 @@ class TaskHandler:
         except Exception as e:
             logger.exception("Unexpected error in run_and_print: %s", e)
             print({"status": "error", "message": str(e)})
-
-
-# if __name__ == "__main__":
-#     logging.basicConfig(level=logging.INFO)
-#     handler = TaskHandler()
-#     handler.run_and_print()
