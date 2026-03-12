@@ -17,3 +17,12 @@ python3 -m BIM.test
 ```
 uvicorn BIM.main:app --reload
 ```
+5. Run QA report Main 
+```
+python -m BIM.qa_main
+```
+
+6. Run QA report test
+```
+python -m pytest BIM/test_qa.py 
+```
