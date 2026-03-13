@@ -1,5 +1,7 @@
 from io import BytesIO
 from copy import copy
+from collections import OrderedDict
+from datetime import datetime
 
 from reportlab.platypus import (
     SimpleDocTemplate,
@@ -9,6 +11,7 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
+from reportlab.graphics.shapes import Drawing, Rect, Circle, Wedge, String, Line
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfbase import pdfmetrics
@@ -27,6 +30,7 @@ class QAReport(Report):
 
     def __init__(self):
         self.font_name = self._register_arial_black_font()
+        self.compliance_font_name = self._register_compliance_font()
 
         self.styles = getSampleStyleSheet()
 
@@ -42,6 +46,13 @@ class QAReport(Report):
             cfg.QA_TABLE_FONT_SIZE + 2, self.table_cell_style.leading
         )
 
+        self.compliance_text_style = copy(self.styles[cfg.QA_STYLE_BODY_TEXT])
+        self.compliance_text_style.fontName = self.compliance_font_name
+        self.compliance_text_style.fontSize = cfg.QA_COMPLIANCE_FONT_SIZE
+        self.compliance_text_style.leading = max(
+            cfg.QA_COMPLIANCE_FONT_SIZE + 2, self.compliance_text_style.leading
+        )
+
     def _register_arial_black_font(self) -> str:
         try:
             pdfmetrics.registerFont(
@@ -51,6 +62,16 @@ class QAReport(Report):
         except Exception as error:
             logger.warning(cfg.QA_LOG_WARNING_FONT_REGISTRATION, error)
             return cfg.QA_FONT_FALLBACK_NAME
+
+    def _register_compliance_font(self) -> str:
+        try:
+            pdfmetrics.registerFont(
+                TTFont(cfg.QA_COMPLIANCE_FONT_NAME, cfg.QA_COMPLIANCE_FONT_TTF)
+            )
+            return cfg.QA_COMPLIANCE_FONT_NAME
+        except Exception as error:
+            logger.warning(cfg.QA_LOG_WARNING_COMPLIANCE_FONT_REGISTRATION, error)
+            return cfg.QA_COMPLIANCE_FONT_FALLBACK
 
     # Formatting helpers
 
@@ -221,10 +242,11 @@ class QAReport(Report):
         canvas.drawString(cfg.QA_HEADER_LABEL_PROJECT_X, labels_y, cfg.QA_HEADER_LABEL_PROJECT)
         canvas.drawString(cfg.QA_HEADER_LABEL_VERSION_X, labels_y, cfg.QA_HEADER_LABEL_VERSION)
         canvas.drawString(cfg.QA_HEADER_LABEL_PHASE_X, labels_y, cfg.QA_HEADER_LABEL_PHASE)
+        formatted_date = datetime.now().strftime(cfg.QA_HEADER_DATE_FORMAT)
         canvas.drawRightString(
             page_width - cfg.QA_HEADER_DATE_RIGHT_PADDING,
             labels_y,
-            f"{cfg.QA_HEADER_LABEL_DATE} ",
+            f"{cfg.QA_HEADER_LABEL_DATE} {formatted_date}",
         )
 
     def _process_categories(self, elements, categories):
@@ -285,6 +307,308 @@ class QAReport(Report):
 
             self._process_categories(elements, categories)
 
+    # Compliance section
+
+    def _calculate_percent(self, numerator: int, denominator: int) -> float:
+        if denominator <= 0:
+            return 0.0
+        return (numerator / denominator) * cfg.QA_PERCENT_SCALE
+
+    def _format_percent(self, percent_value: float) -> str:
+        return (
+            f"{round(percent_value, cfg.QA_PERCENT_DECIMALS):.0f}"
+            f"{cfg.QA_PERCENT_SUFFIX}"
+        )
+
+    def _format_compliance_category_name(self, raw_category_name: str) -> str:
+        return str(raw_category_name).replace(
+            cfg.QA_COMPLIANCE_CATEGORY_SEPARATOR_OLD,
+            cfg.QA_COMPLIANCE_CATEGORY_SEPARATOR_NEW,
+        ).upper()
+
+    def _collect_compliance_stats(self, severity_to_categories: dict):
+        category_stats = OrderedDict()
+        passed_total = 0
+        checks_total = 0
+
+        for severity_label in cfg.QA_SEVERITY_ORDER:
+            categories = severity_to_categories.get(severity_label)
+            if not isinstance(categories, dict):
+                continue
+
+            for raw_category_name, checks in categories.items():
+                if raw_category_name not in category_stats:
+                    category_stats[raw_category_name] = {"passed": 0, "total": 0}
+
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+
+                    category_stats[raw_category_name]["total"] += 1
+                    checks_total += 1
+
+                    if bool(check.get(cfg.QA_CHECK_IS_SUCCESSFUL_KEY)):
+                        category_stats[raw_category_name]["passed"] += 1
+                        passed_total += 1
+
+        return category_stats, passed_total, checks_total
+
+    def _build_progress_bar_drawing(self, percent_value: float) -> Drawing:
+        progress_width = cfg.QA_COMPLIANCE_PROGRESS_WIDTH
+        progress_height = cfg.QA_COMPLIANCE_PROGRESS_HEIGHT
+        progress_x = cfg.QA_COMPLIANCE_PROGRESS_X_OFFSET
+        text_gap = cfg.QA_COMPLIANCE_PROGRESS_TEXT_GAP
+        text_size = cfg.QA_COMPLIANCE_PROGRESS_TEXT_SIZE
+        text_width = cfg.QA_COMPLIANCE_PROGRESS_TEXT_WIDTH
+
+        drawing = Drawing(progress_x + progress_width + text_gap + text_width, progress_height)
+        bar_y = progress_height / 2
+
+        drawing.add(
+            Line(
+                progress_x,
+                bar_y,
+                progress_x + progress_width,
+                bar_y,
+                strokeColor=cfg.QA_COMPLIANCE_RED,
+                strokeWidth=progress_height,
+                strokeLineCap=1,
+            )
+        )
+
+        completed_width = (percent_value / cfg.QA_PERCENT_SCALE) * progress_width
+        if completed_width > 0:
+            drawing.add(
+                Line(
+                    progress_x,
+                    bar_y,
+                    progress_x + completed_width,
+                    bar_y,
+                    strokeColor=cfg.QA_COMPLIANCE_GREEN,
+                    strokeWidth=progress_height,
+                    strokeLineCap=1,
+                )
+            )
+
+        drawing.add(
+            Rect(
+                progress_x,
+                0,
+                progress_width,
+                progress_height,
+                fillColor=None,
+                strokeColor=cfg.QA_COMPLIANCE_DIVIDER_COLOR,
+                strokeWidth=cfg.QA_COMPLIANCE_PROGRESS_BORDER_WIDTH,
+            )
+        )
+
+        percent_text_color = (
+            cfg.QA_COMPLIANCE_GREEN
+            if percent_value >= cfg.QA_PROGRESS_COMPLETE_THRESHOLD
+            else cfg.QA_COMPLIANCE_RED
+        )
+
+        drawing.add(
+            String(
+                progress_x + progress_width + text_gap,
+                0,
+                self._format_percent(percent_value),
+                fontName=self.compliance_font_name,
+                fontSize=text_size,
+                fillColor=percent_text_color,
+            )
+        )
+
+        return drawing
+
+    def _build_model_ring_drawing(self, model_percent_value: float) -> Drawing:
+        ring_size = cfg.QA_COMPLIANCE_RING_SIZE
+        ring_thickness = cfg.QA_COMPLIANCE_RING_THICKNESS
+        radius = ring_size / 2
+        inner_radius = radius - ring_thickness
+        center = radius
+
+        drawing = Drawing(ring_size, ring_size)
+
+        drawing.add(
+            Circle(
+                center,
+                center,
+                radius,
+                fillColor=cfg.QA_COMPLIANCE_RED,
+                strokeColor=None,
+            )
+        )
+
+        end_angle = 90 - ((model_percent_value / cfg.QA_PERCENT_SCALE) * 360)
+        drawing.add(
+            Wedge(
+                center,
+                center,
+                radius,
+                90,
+                end_angle,
+                fillColor=cfg.QA_COMPLIANCE_GREEN,
+                strokeColor=None,
+            )
+        )
+
+        drawing.add(
+            Circle(
+                center,
+                center,
+                inner_radius,
+                fillColor=cfg.QA_COMPLIANCE_WHITE,
+                strokeColor=None,
+            )
+        )
+
+        remaining_percent_value = cfg.QA_PERCENT_SCALE - model_percent_value
+        drawing.add(
+            String(
+                center,
+                center - cfg.QA_COMPLIANCE_RING_TEXT_Y_OFFSET,
+                self._format_percent(remaining_percent_value),
+                textAnchor="middle",
+                fontName=self.compliance_font_name,
+                fontSize=cfg.QA_COMPLIANCE_RING_TEXT_SIZE,
+                fillColor=cfg.QA_COMPLIANCE_RED,
+            )
+        )
+
+        return drawing
+
+    def _build_compliance_section_table(self, category_stats, model_percent_value: float) -> Table:
+        rows = []
+
+        for raw_category_name, stats in category_stats.items():
+            if stats["total"] <= 0:
+                continue
+
+            category_percent = self._calculate_percent(stats["passed"], stats["total"])
+            rows.append(
+                [
+                    Paragraph(
+                        self._format_compliance_category_name(raw_category_name),
+                        self.compliance_text_style,
+                    ),
+                    self._build_progress_bar_drawing(category_percent),
+                    cfg.QA_EMPTY_STRING,
+                ]
+            )
+
+        if not rows:
+            rows = [[cfg.QA_EMPTY_STRING, cfg.QA_EMPTY_STRING, cfg.QA_EMPTY_STRING]]
+
+        rows[0][2] = self._build_model_ring_drawing(model_percent_value)
+
+        table = Table(rows, colWidths=list(cfg.QA_COMPLIANCE_TABLE_COL_WIDTHS))
+
+        table_style = [
+            (
+                "LEFTPADDING",
+                (0, 0),
+                (-1, -1),
+                cfg.QA_COMPLIANCE_TABLE_CELL_LEFT_PADDING,
+            ),
+            (
+                "RIGHTPADDING",
+                (0, 0),
+                (-1, -1),
+                cfg.QA_COMPLIANCE_TABLE_CELL_RIGHT_PADDING,
+            ),
+            (
+                "TOPPADDING",
+                (0, 0),
+                (-1, -1),
+                cfg.QA_COMPLIANCE_TABLE_CELL_TOP_PADDING,
+            ),
+            (
+                "BOTTOMPADDING",
+                (0, 0),
+                (-1, -1),
+                cfg.QA_COMPLIANCE_TABLE_CELL_BOTTOM_PADDING,
+            ),
+            (
+                "VALIGN",
+                (0, 0),
+                (-1, -1),
+                "MIDDLE",
+            ),
+            (
+                "LINEAFTER",
+                (1, 0),
+                (1, -1),
+                cfg.QA_COMPLIANCE_VERTICAL_DIVIDER_WIDTH,
+                cfg.QA_COMPLIANCE_VERTICAL_DIVIDER_COLOR,
+            ),
+            (
+                "SPAN",
+                (2, 0),
+                (2, -1),
+            ),
+        ]
+
+        table.setStyle(TableStyle(table_style))
+        return table
+
+    def _build_compliance_labels_table(self) -> Table:
+        labels_table = Table(
+            [[cfg.QA_COMPLIANCE_CATEGORY_LABEL, cfg.QA_EMPTY_STRING, cfg.QA_COMPLIANCE_MODEL_LABEL]],
+            colWidths=list(cfg.QA_COMPLIANCE_TABLE_COL_WIDTHS),
+        )
+        labels_table.setStyle(
+            TableStyle(
+                [
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                    ("FONTNAME", (0, 0), (-1, -1), self.compliance_font_name),
+                    ("FONTSIZE", (0, 0), (-1, -1), cfg.QA_COMPLIANCE_LABEL_FONT_SIZE),
+                    ("ALIGN", (0, 0), (0, 0), "LEFT"),
+                    ("ALIGN", (2, 0), (2, 0), "RIGHT"),
+                ]
+            )
+        )
+        return labels_table
+
+    def _build_compliance_horizontal_divider(self) -> Drawing:
+        total_width = sum(cfg.QA_COMPLIANCE_TABLE_COL_WIDTHS)
+        inset = cfg.QA_COMPLIANCE_HORIZONTAL_DIVIDER_SIDE_INSET
+        drawing = Drawing(total_width, cfg.QA_COMPLIANCE_HORIZONTAL_DIVIDER_HEIGHT)
+        y = cfg.QA_COMPLIANCE_HORIZONTAL_DIVIDER_HEIGHT / 2
+        drawing.add(
+            Line(
+                inset,
+                y,
+                total_width - inset,
+                y,
+                strokeColor=cfg.QA_COMPLIANCE_HORIZONTAL_DIVIDER_COLOR,
+                strokeWidth=cfg.QA_COMPLIANCE_HORIZONTAL_DIVIDER_WIDTH,
+            )
+        )
+        return drawing
+
+    def _append_compliance_section(self, elements, severity_to_categories):
+        if not cfg.QA_COMPLIANCE_SECTION_ENABLED:
+            return
+
+        category_stats, passed_total, checks_total = self._collect_compliance_stats(
+            severity_to_categories
+        )
+        model_percent_value = self._calculate_percent(passed_total, checks_total)
+
+        elements.append(Spacer(1, cfg.QA_COMPLIANCE_SECTION_SPACER_BEFORE))
+        elements.append(
+            self._build_compliance_section_table(category_stats, model_percent_value)
+        )
+        elements.append(Spacer(1, cfg.QA_COMPLIANCE_LABELS_SPACER))
+        elements.append(self._build_compliance_labels_table())
+        elements.append(Spacer(1, cfg.QA_COMPLIANCE_LABELS_TO_DIVIDER_SPACER))
+        elements.append(self._build_compliance_horizontal_divider())
+        elements.append(Spacer(1, cfg.QA_COMPLIANCE_SECTION_SPACER_AFTER))
+
     # Main PDF generation
 
     def generate_pdf_report(self, data: list) -> bytes:
@@ -309,6 +633,8 @@ class QAReport(Report):
             elements = []
 
             severity_to_categories = self._aggregate_severity_to_categories(data)
+
+            self._append_compliance_section(elements, severity_to_categories)
 
             self._process_severities(elements, severity_to_categories)
 
