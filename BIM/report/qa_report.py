@@ -11,7 +11,7 @@ from reportlab.platypus import (
     Table,
     TableStyle,
 )
-from reportlab.graphics.shapes import Drawing, Rect, Circle, Wedge, String, Line
+from reportlab.graphics.shapes import Drawing, Rect, Circle, Wedge, String, Line, Polygon
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfbase import pdfmetrics
@@ -421,12 +421,134 @@ class QAReport(Report):
 
         return drawing
 
+    def _build_metric_progress_bar_drawing(self, percent_value: float, trailing_text: str) -> Drawing:
+        progress_width = cfg.QA_COMPLIANCE_PROGRESS_WIDTH
+        progress_height = cfg.QA_COMPLIANCE_PROGRESS_HEIGHT
+        progress_x = cfg.QA_COMPLIANCE_PROGRESS_X_OFFSET
+        text_gap = cfg.QA_COMPLIANCE_PROGRESS_TEXT_GAP
+        text_size = cfg.QA_COMPLIANCE_PROGRESS_TEXT_SIZE
+        text_width = cfg.QA_COMPLIANCE_PROGRESS_TEXT_WIDTH
+
+        drawing = Drawing(progress_x + progress_width + text_gap + text_width, progress_height)
+        bar_y = progress_height / 2
+
+        drawing.add(
+            Line(
+                progress_x,
+                bar_y,
+                progress_x + progress_width,
+                bar_y,
+                strokeColor=cfg.QA_COMPLIANCE_RED,
+                strokeWidth=progress_height,
+                strokeLineCap=1,
+            )
+        )
+
+        completed_width = (percent_value / cfg.QA_PERCENT_SCALE) * progress_width
+        if completed_width > 0:
+            drawing.add(
+                Line(
+                    progress_x,
+                    bar_y,
+                    progress_x + completed_width,
+                    bar_y,
+                    strokeColor=cfg.QA_COMPLIANCE_GREEN,
+                    strokeWidth=progress_height,
+                    strokeLineCap=1,
+                )
+            )
+
+        drawing.add(
+            Rect(
+                progress_x,
+                0,
+                progress_width,
+                progress_height,
+                fillColor=None,
+                strokeColor=cfg.QA_COMPLIANCE_DIVIDER_COLOR,
+                strokeWidth=cfg.QA_COMPLIANCE_PROGRESS_BORDER_WIDTH,
+            )
+        )
+
+        drawing.add(
+            String(
+                progress_x + progress_width + text_gap,
+                0,
+                str(trailing_text),
+                fontName=self.compliance_font_name,
+                fontSize=cfg.QA_RESULTS_VALUE_FONT_SIZE,
+                fillColor=cfg.QA_COMPLIANCE_RED,
+            )
+        )
+
+        return drawing
+
+    def _add_clockwise_segment(self, drawing: Drawing, center: float, radius: float, segment_percent: float, fill_color):
+        clamped_percent = max(0, min(cfg.QA_PERCENT_SCALE, segment_percent))
+        if clamped_percent <= 0:
+            return
+
+        segment_angle = (clamped_percent / cfg.QA_PERCENT_SCALE) * 360
+        if segment_angle >= 360:
+            drawing.add(
+                Circle(
+                    center,
+                    center,
+                    radius,
+                    fillColor=fill_color,
+                    strokeColor=None,
+                )
+            )
+            return
+
+        start_angle = 90 - segment_angle
+        if start_angle >= 0:
+            drawing.add(
+                Wedge(
+                    center,
+                    center,
+                    radius,
+                    start_angle,
+                    90,
+                    fillColor=fill_color,
+                    strokeColor=None,
+                )
+            )
+            return
+
+        drawing.add(
+            Wedge(
+                center,
+                center,
+                radius,
+                0,
+                90,
+                fillColor=fill_color,
+                strokeColor=None,
+            )
+        )
+        drawing.add(
+            Wedge(
+                center,
+                center,
+                radius,
+                360 + start_angle,
+                360,
+                fillColor=fill_color,
+                strokeColor=None,
+            )
+        )
+
     def _build_model_ring_drawing(self, model_percent_value: float) -> Drawing:
         ring_size = cfg.QA_COMPLIANCE_RING_SIZE
         ring_thickness = cfg.QA_COMPLIANCE_RING_THICKNESS
         radius = ring_size / 2
         inner_radius = radius - ring_thickness
         center = radius
+        remaining_percent_value = max(
+            0,
+            min(cfg.QA_PERCENT_SCALE, cfg.QA_PERCENT_SCALE - model_percent_value),
+        )
 
         drawing = Drawing(ring_size, ring_size)
 
@@ -435,23 +557,19 @@ class QAReport(Report):
                 center,
                 center,
                 radius,
-                fillColor=cfg.QA_COMPLIANCE_RED,
-                strokeColor=None,
-            )
-        )
-
-        end_angle = 90 - ((model_percent_value / cfg.QA_PERCENT_SCALE) * 360)
-        drawing.add(
-            Wedge(
-                center,
-                center,
-                radius,
-                90,
-                end_angle,
                 fillColor=cfg.QA_COMPLIANCE_GREEN,
                 strokeColor=None,
             )
         )
+
+        if remaining_percent_value > 0:
+            self._add_clockwise_segment(
+                drawing,
+                center,
+                radius,
+                remaining_percent_value,
+                cfg.QA_COMPLIANCE_RED,
+            )
 
         drawing.add(
             Circle(
@@ -463,7 +581,6 @@ class QAReport(Report):
             )
         )
 
-        remaining_percent_value = cfg.QA_PERCENT_SCALE - model_percent_value
         drawing.add(
             String(
                 center,
@@ -477,6 +594,384 @@ class QAReport(Report):
         )
 
         return drawing
+
+    def _build_arrow(self, x1, y1, x2, y2, color) -> list:
+        head_size = cfg.QA_RESULTS_ARROW_HEAD_SIZE
+        return [
+            Line(
+                x1,
+                y1,
+                x2,
+                y2,
+                strokeColor=color,
+                strokeWidth=cfg.QA_RESULTS_ARROW_LINE_WIDTH,
+            ),
+            Polygon(
+                [
+                    x2,
+                    y2,
+                    x2 - head_size,
+                    y2 + head_size / 2,
+                    x2 - head_size,
+                    y2 - head_size / 2,
+                ],
+                fillColor=color,
+                strokeColor=color,
+            ),
+        ]
+
+    def _build_results_donut_drawing(self, passed_percent: float, failed_percent: float) -> Drawing:
+        donut_size = cfg.QA_RESULTS_DONUT_SIZE
+        radius = donut_size / 2
+        center = radius
+        inner_radius = radius - cfg.QA_RESULTS_DONUT_THICKNESS
+        failed_percent = max(0, min(cfg.QA_PERCENT_SCALE, failed_percent))
+        drawing = Drawing(donut_size + 110, donut_size)
+
+        drawing.add(
+            Circle(
+                center,
+                center,
+                radius,
+                fillColor=cfg.QA_COMPLIANCE_GREEN,
+                strokeColor=None,
+            )
+        )
+
+        if failed_percent > 0:
+            self._add_clockwise_segment(
+                drawing,
+                center,
+                radius,
+                failed_percent,
+                cfg.QA_COMPLIANCE_RED,
+            )
+
+        drawing.add(
+            Circle(
+                center,
+                center,
+                inner_radius,
+                fillColor=cfg.QA_COMPLIANCE_WHITE,
+                strokeColor=None,
+            )
+        )
+
+        drawing.add(
+            String(
+                center,
+                center - cfg.QA_RESULTS_DONUT_CENTER_TEXT_Y_OFFSET,
+                self._format_percent(passed_percent),
+                textAnchor="middle",
+                fontName=self.compliance_font_name,
+                fontSize=cfg.QA_RESULTS_DONUT_CENTER_TEXT_SIZE,
+                fillColor=cfg.QA_COMPLIANCE_GREEN,
+            )
+        )
+
+        for shape in self._build_arrow(
+            center + radius * 0.65,
+            center + 12,
+            donut_size + 28,
+            cfg.QA_RESULTS_PASSED_ARROW_Y,
+            cfg.QA_COMPLIANCE_GREEN,
+        ):
+            drawing.add(shape)
+
+        for shape in self._build_arrow(
+            center + radius * 0.55,
+            center - 14,
+            donut_size + 28,
+            cfg.QA_RESULTS_FAILED_ARROW_Y,
+            cfg.QA_COMPLIANCE_RED,
+        ):
+            drawing.add(shape)
+
+        drawing.add(
+            String(
+                donut_size + 34,
+                cfg.QA_RESULTS_PASSED_ARROW_Y - 4,
+                f"{cfg.QA_RESULTS_PASSED_LABEL} {self._format_percent(passed_percent)}",
+                fontName=self.compliance_font_name,
+                fontSize=cfg.QA_RESULTS_ARROW_TEXT_SIZE,
+                fillColor=cfg.QA_COMPLIANCE_GREEN,
+            )
+        )
+        drawing.add(
+            String(
+                donut_size + 34,
+                cfg.QA_RESULTS_FAILED_ARROW_Y - 4,
+                f"{cfg.QA_RESULTS_FAILED_LABEL} {self._format_percent(failed_percent)}",
+                fontName=self.compliance_font_name,
+                fontSize=cfg.QA_RESULTS_ARROW_TEXT_SIZE,
+                fillColor=cfg.QA_COMPLIANCE_RED,
+            )
+        )
+
+        return drawing
+
+    def _collect_results_distribution_stats(self, severity_to_categories: dict):
+        passed_total = 0
+        failed_total = 0
+        severity_counts = OrderedDict(
+            (severity_label, 0) for severity_label in cfg.QA_RESULTS_SEVERITY_ORDER
+        )
+
+        for severity_label in cfg.QA_RESULTS_SEVERITY_ORDER:
+            categories = severity_to_categories.get(severity_label)
+            if not isinstance(categories, dict):
+                continue
+
+            for checks in categories.values():
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+
+                    if bool(check.get(cfg.QA_CHECK_IS_SUCCESSFUL_KEY)):
+                        passed_total += 1
+                    else:
+                        failed_total += 1
+                        severity_counts[severity_label] += 1
+
+        return passed_total, failed_total, severity_counts
+
+    def _collect_results_table_rows(self, severity_to_categories: dict):
+        rows = []
+        check_id = 1
+
+        for severity_label in cfg.QA_SEVERITY_ORDER:
+            categories = severity_to_categories.get(severity_label)
+            if not isinstance(categories, dict):
+                continue
+
+            for checks in categories.values():
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+
+                    element_count = len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+                    result_text = (
+                        cfg.QA_RESULTS_RESULT_PASS
+                        if bool(check.get(cfg.QA_CHECK_IS_SUCCESSFUL_KEY))
+                        else cfg.QA_RESULTS_RESULT_FAIL
+                    )
+
+                    rows.append(
+                        [
+                            str(check_id),
+                            str(check.get(cfg.QA_CHECK_ISSUE_TYPE_KEY, cfg.QA_EMPTY_STRING)),
+                            str(check.get("severity", cfg.QA_EMPTY_STRING)),
+                            result_text,
+                            str(element_count),
+                        ]
+                    )
+                    check_id += 1
+
+        return rows
+
+    def _build_results_list_table(self, severity_to_categories: dict) -> Table:
+        table_data = [list(cfg.QA_RESULTS_LIST_TABLE_HEADERS)]
+
+        for row in self._collect_results_table_rows(severity_to_categories):
+            table_data.append(
+                [
+                    Paragraph(row[0], self.compliance_text_style),
+                    Paragraph(row[1], self.compliance_text_style),
+                    Paragraph(row[2], self.compliance_text_style),
+                    Paragraph(row[3], self.compliance_text_style),
+                    Paragraph(row[4], self.compliance_text_style),
+                ]
+            )
+
+        table = Table(
+            table_data,
+            repeatRows=1,
+            colWidths=list(cfg.QA_RESULTS_LIST_TABLE_COL_WIDTHS),
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_RESULTS_LIST_HEADER_BACKGROUND),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [
+                        cfg.QA_RESULTS_LIST_ROW_BACKGROUND,
+                        cfg.QA_RESULTS_LIST_ALT_ROW_BACKGROUND,
+                    ]),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_RESULTS_LIST_HEADER_TEXT_COLOR),
+                    ("TEXTCOLOR", (0, 1), (-1, -1), cfg.QA_RESULTS_LIST_BODY_TEXT_COLOR),
+                    ("GRID", (0, 0), (-1, -1), 0.5, cfg.QA_RESULTS_LIST_GRID_COLOR),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                    ("ALIGN", (2, 0), (4, -1), "CENTER"),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, 0), cfg.QA_RESULTS_LIST_HEADER_BOTTOM_PADDING),
+                    ("BOTTOMPADDING", (0, 1), (-1, -1), cfg.QA_RESULTS_LIST_BODY_BOTTOM_PADDING),
+                    ("FONTNAME", (0, 0), (-1, -1), self.compliance_font_name),
+                    ("FONTSIZE", (0, 0), (-1, -1), cfg.QA_RESULTS_LIST_FONT_SIZE),
+                ]
+            )
+        )
+        return table
+
+    def _build_results_left_content(self, passed_percent: float, failed_percent: float) -> Table:
+        left_table = Table(
+            [
+                
+                [Spacer(1, cfg.QA_RESULTS_DONUT_SPACER)],
+                [self._build_results_donut_drawing(passed_percent, failed_percent)],
+            ],
+            colWidths=[cfg.QA_RESULTS_CONTENT_COL_WIDTHS[0]],
+        )
+        left_table.setStyle(
+            TableStyle(
+                [
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                ]
+            )
+        )
+        return left_table
+
+    def _build_results_right_content(self, severity_counts: dict) -> Table:
+        max_count = max(severity_counts.values(), default=0) or cfg.QA_RESULTS_SEVERITY_MAX_FALLBACK
+        rows = []
+
+        severity_label_style = copy(self.compliance_text_style)
+        severity_label_style.fontSize = cfg.QA_RESULTS_SEVERITY_FONT_SIZE
+        severity_label_style.leading = max(
+            cfg.QA_RESULTS_SEVERITY_FONT_SIZE + 2,
+            severity_label_style.leading,
+        )
+
+        for severity_label in cfg.QA_RESULTS_SEVERITY_ORDER:
+            count = severity_counts.get(severity_label, 0)
+            green_percent = self._calculate_percent(max_count - count, max_count)
+            severity_row = Table(
+                [[
+                    Paragraph(
+                        cfg.QA_RESULTS_SEVERITY_DISPLAY[severity_label],
+                        severity_label_style,
+                    ),
+                    self._build_metric_progress_bar_drawing(green_percent, str(count)),
+                ]],
+                colWidths=list(cfg.QA_RESULTS_RIGHT_ROW_COL_WIDTHS[:2]),
+            )
+            severity_row.setStyle(
+                TableStyle(
+                    [
+                        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                        ("TOPPADDING", (0, 0), (-1, -1), 0),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ]
+                )
+            )
+            rows.append([severity_row])
+
+        right_table = Table(rows, colWidths=[cfg.QA_RESULTS_CONTENT_COL_WIDTHS[1]])
+        right_table.setStyle(
+            TableStyle(
+                [
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+                ]
+            )
+        )
+        return right_table
+
+    def _build_results_labels_table(self) -> Table:
+        labels_table = Table(
+            [[cfg.QA_RESULTS_LEFT_SUBTITLE_1, cfg.QA_EMPTY_STRING, cfg.QA_RESULTS_RIGHT_TITLE]],
+            colWidths=list(cfg.QA_RESULTS_TABLE_COL_WIDTHS),
+        )
+        labels_table.setStyle(
+            TableStyle(
+                [
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), 0),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
+                    ("FONTNAME", (0, 0), (-1, -1), self.compliance_font_name),
+                    ("FONTSIZE", (0, 0), (-1, -1), cfg.QA_RESULTS_TITLE_FONT_SIZE),
+                    ("ALIGN", (0, 0), (0, 0), "LEFT"),
+                    ("ALIGN", (2, 0), (2, 0), "LEFT"),
+                ]
+            )
+        )
+        return labels_table
+
+    def _build_results_section_table(self, passed_percent: float, failed_percent: float, severity_counts: dict) -> Table:
+        table = Table(
+            [[
+                self._build_results_left_content(passed_percent, failed_percent),
+                cfg.QA_EMPTY_STRING,
+                self._build_results_right_content(severity_counts),
+            ]],
+            colWidths=list(cfg.QA_RESULTS_TABLE_COL_WIDTHS),
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                    ("TOPPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_TABLE_CELL_TOP_PADDING),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_TABLE_CELL_BOTTOM_PADDING),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("LINEAFTER", (0, 0), (0, 0), cfg.QA_RESULTS_VERTICAL_DIVIDER_WIDTH, cfg.QA_RESULTS_VERTICAL_DIVIDER_COLOR),
+                ]
+            )
+        )
+        return table
+
+    def _build_results_horizontal_divider(self) -> Drawing:
+        total_width = sum(cfg.QA_RESULTS_TABLE_COL_WIDTHS)
+        inset = cfg.QA_RESULTS_HORIZONTAL_DIVIDER_SIDE_INSET
+        drawing = Drawing(total_width, cfg.QA_RESULTS_HORIZONTAL_DIVIDER_HEIGHT)
+        y = cfg.QA_RESULTS_HORIZONTAL_DIVIDER_HEIGHT / 2
+        drawing.add(
+            Line(
+                inset,
+                y,
+                total_width - inset,
+                y,
+                strokeColor=cfg.QA_RESULTS_HORIZONTAL_DIVIDER_COLOR,
+                strokeWidth=cfg.QA_RESULTS_HORIZONTAL_DIVIDER_WIDTH,
+            )
+        )
+        return drawing
+
+    def _append_results_section(self, elements, severity_to_categories):
+        if not cfg.QA_RESULTS_SECTION_ENABLED:
+            return
+
+        passed_total, failed_total, severity_counts = self._collect_results_distribution_stats(
+            severity_to_categories
+        )
+        total_checks = passed_total + failed_total
+        passed_percent = self._calculate_percent(passed_total, total_checks)
+        failed_percent = self._calculate_percent(failed_total, total_checks)
+
+        elements.append(Spacer(1, cfg.QA_RESULTS_SECTION_SPACER_BEFORE))
+        elements.append(
+            self._build_results_section_table(
+                passed_percent,
+                failed_percent,
+                severity_counts,
+            )
+        )
+        elements.append(Spacer(1, cfg.QA_RESULTS_LABELS_TO_DIVIDER_SPACER))
+        elements.append(self._build_results_labels_table())
+        elements.append(Spacer(1, cfg.QA_RESULTS_LABELS_TO_DIVIDER_SPACER))
+        elements.append(self._build_results_horizontal_divider())
+        elements.append(Spacer(1, cfg.QA_RESULTS_TABLE_SPACER_AFTER_DIVIDER))
+        elements.append(self._build_results_list_table(severity_to_categories))
+        elements.append(Spacer(1, cfg.QA_RESULTS_SECTION_SPACER_AFTER))
 
     def _build_compliance_section_table(self, category_stats, model_percent_value: float) -> Table:
         rows = []
@@ -635,8 +1130,7 @@ class QAReport(Report):
             severity_to_categories = self._aggregate_severity_to_categories(data)
 
             self._append_compliance_section(elements, severity_to_categories)
-
-            self._process_severities(elements, severity_to_categories)
+            self._append_results_section(elements, severity_to_categories)
 
             doc.build(
                 elements,
