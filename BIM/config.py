@@ -1,6 +1,7 @@
 import os
 from reportlab.lib import colors
 
+
 class Config:
     # IFC_FILE_PATH = os.getcwd() + "/BIM/models/test.ifc"
     # IFC_FILE_PATH = os.getcwd() + "/BIM/models/ANR_AR_CON_20261202_CIL_T5_v1.ifc"
@@ -58,6 +59,78 @@ class Config:
         "Warning Checks",
     )
 
+    QA_FONT_PRIMARY_NAME = "Arial-Black"
+    QA_FONT_PRIMARY_TTF = "ARIALBD.TTF"
+    QA_FONT_FALLBACK_NAME = "Helvetica-Bold"
+
+    QA_STYLE_BODY_TEXT = "BodyText"
+    QA_STYLE_HEADING_1 = "Heading1"
+    QA_STYLE_HEADING_2 = "Heading2"
+    QA_STYLE_HEADING_3 = "Heading3"
+    QA_HEADING_STYLE_BY_LEVEL = {
+        1: QA_STYLE_HEADING_1,
+        2: QA_STYLE_HEADING_2,
+        3: QA_STYLE_HEADING_3,
+    }
+
+    QA_BULLET_TYPE = "bullet"
+    QA_NUMBERED_BULLET_TYPE = "1"
+    QA_NUMBERED_BULLET_FORMAT = "%s."
+    QA_CATEGORY_BULLET_PREFIX = "• "
+    QA_CATEGORY_NAME_SEPARATOR_OLD = "_"
+    QA_CATEGORY_NAME_SEPARATOR_NEW = " "
+    QA_CATEGORY_NAME_ACRONYM = "qa"
+
+    QA_REPORT_NONE_ERROR = "QA report data is None"
+    QA_REPORT_LIST_TYPE_ERROR = "QA report data must be a list, got {type_name}"
+    QA_LOG_WARNING_FONT_REGISTRATION = "Arial Black font could not be registered: %s"
+    QA_LOG_WARNING_LOGO_DRAW = "Failed to draw logo on QA report: %s"
+    QA_LOG_INFO_REPORT_START = "Generating QA PDF report"
+    QA_LOG_INFO_REPORT_COMPLETE = "QA report generation complete"
+    QA_LOG_ERROR_REPORT = "Error generating QA PDF report: %s"
+    QA_LOGO_PATH_ATTR = "QA_LOGO_PATH"
+    QA_DEFAULT_SEVERITY_HEADING_LEVEL = 2
+
+    QA_CHECK_ISSUE_TYPE_KEY = "issue_type"
+    QA_CHECK_DATA_KEY = "data"
+    QA_ELEMENT_NAME_KEY = "element_name"
+    QA_ELEMENT_ID_KEY = "element_id"
+    QA_GLOBAL_ID_KEY = "global_id"
+
+    QA_HEADER_TOP_MARGIN = 40
+    QA_HEADER_BANNER_HEIGHT = 60
+    QA_HEADER_TITLE_Y_OFFSET = 20
+    QA_HEADER_LABELS_Y_OFFSET = 18
+    QA_HEADER_TITLE_FONT_SIZE = 15
+    QA_HEADER_LABEL_FONT_SIZE = 11
+
+    QA_HEADER_LOGO_X = 2
+    QA_HEADER_LOGO_Y_OFFSET = 40
+    QA_HEADER_LOGO_WIDTH = 152
+    QA_HEADER_LOGO_HEIGHT = 52
+
+    QA_HEADER_TITLE_X = 30
+    QA_HEADER_LABEL_PROJECT_X = 30
+    QA_HEADER_LABEL_VERSION_X = 220
+    QA_HEADER_LABEL_PHASE_X = 380
+
+    QA_HEADER_TITLE_TEXT = "ILS BIM MODEL QUALITY & VALIDATION REPORT"
+    QA_HEADER_LABEL_PROJECT = "Project:"
+    QA_HEADER_LABEL_VERSION = "Version:"
+    QA_HEADER_LABEL_PHASE = "Phase:"
+    QA_HEADER_LABEL_DATE = "Date:"
+    QA_HEADER_DATE_FORMAT = "%Y-%m-%d"
+    QA_HEADER_DATE_RIGHT_PADDING = 30
+
+    QA_PAGE_BACKGROUND_COLOR = colors.white
+    QA_HEADER_TEXT_COLOR = colors.white
+    QA_HEADER_BANNER_COLOR = colors.HexColor("#08954c")
+
+    QA_REPORT_LEFT_MARGIN = 40
+    QA_REPORT_RIGHT_MARGIN = 40
+    QA_REPORT_TOP_MARGIN = 140
+    QA_REPORT_BOTTOM_MARGIN = 40
+
     # Table layout
     QA_TABLE_COL_HEADERS = ("No.", "Element Name", "Element ID", "Global ID", "Issue Detected")
     QA_TABLE_COL_WIDTHS = (25, 195, 80, 130, 140)
@@ -87,5 +160,8 @@ class Config:
             ("WORDWRAP", (0, 0), (-1, -1), "CJK"),
             ("LEFTPADDING", (0, 0), (-1, -1), QA_TABLE_LEFT_PADDING),
     ]
+
+    # QA report assets
+    QA_LOGO_PATH = os.path.join(os.getcwd(), "BIM", "logo.png")
 
 REPORT_FILE_PATH = Config.REPORT_FILE_PATH
