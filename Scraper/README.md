@@ -45,9 +45,21 @@ The script will fetch listing and detail pages, then write a CSV. You’ll see l
 
 `Done. Wrote 28 products to /path/to/output/tomassini_wardrobes.csv`
 
+**Natuzzi:** The site is behind Cloudflare. The recommended way is to use **FlareSolverr in Docker**, then run the bot against it:
+
+1. **Start FlareSolverr** (Docker):
+   ```bash
+   docker run -d -p 8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
+   ```
+2. **Run the Natuzzi bot** (with venv activated):
+   ```bash
+   FLARESOLVERR_URL=http://localhost:8191/v1 python run_natuzzi_bot.py
+   ```
+   Output: `output/natuzzi_editions.csv`. Without `FLARESOLVERR_URL`, the bot falls back to undetected-chromedriver (headed by default; use `--headless` to run headless).
+
 ### 5. Output
 
-CSV files are written under **`output/`** (one file per supplier run, e.g. `output/tomassini_wardrobes.csv`).
+CSV files are written under **`output/`** (e.g. `output/tomassini_wardrobes.csv`, `output/natuzzi_editions.csv`).
 
 ---
 
@@ -70,3 +82,4 @@ With venv activated:
 ```bash
 pytest
 ```
+
