@@ -3,6 +3,7 @@ from copy import copy
 from collections import OrderedDict
 from datetime import datetime
 import math
+import os
 
 from reportlab.platypus import (
     SimpleDocTemplate,
@@ -11,6 +12,7 @@ from reportlab.platypus import (
     ListFlowable,
     Table,
     TableStyle,
+    PageBreak,
 )
 from reportlab.graphics.shapes import Drawing, Rect, Circle, Wedge, String, Line, Polygon
 from reportlab.lib.styles import getSampleStyleSheet
@@ -29,10 +31,11 @@ QA report class that generates a PDF report from the given data.
 """
 class QAReport(Report):
 
-    def __init__(self):
+    def __init__(self, context: dict | None = None):
         """Initialize fonts and reusable paragraph styles for the report."""
         self.font_name = self._register_arial_black_font()
         self.compliance_font_name = self._register_compliance_font()
+        self.context = self._normalize_context(context)
 
         self.styles = getSampleStyleSheet()
 
@@ -246,12 +249,57 @@ class QAReport(Report):
         canvas.drawString(cfg.QA_HEADER_LABEL_PROJECT_X, labels_y, cfg.QA_HEADER_LABEL_PROJECT)
         canvas.drawString(cfg.QA_HEADER_LABEL_VERSION_X, labels_y, cfg.QA_HEADER_LABEL_VERSION)
         canvas.drawString(cfg.QA_HEADER_LABEL_PHASE_X, labels_y, cfg.QA_HEADER_LABEL_PHASE)
+        canvas.setFont(self.font_name, cfg.QA_HEADER_VALUE_FONT_SIZE)
+        canvas.drawString(
+            cfg.QA_HEADER_VALUE_PROJECT_X,
+            labels_y,
+            str(self.context.get(cfg.QA_CTX_PROJECT_KEY, cfg.QA_EMPTY_STRING)),
+        )
+        canvas.drawString(
+            cfg.QA_HEADER_VALUE_VERSION_X,
+            labels_y,
+            str(self.context.get(cfg.QA_CTX_VERSION_KEY, cfg.QA_EMPTY_STRING)),
+        )
+        canvas.drawString(
+            cfg.QA_HEADER_VALUE_PHASE_X,
+            labels_y,
+            str(self.context.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)),
+        )
         formatted_date = datetime.now().strftime(cfg.QA_HEADER_DATE_FORMAT)
         canvas.drawRightString(
             page_width - cfg.QA_HEADER_DATE_RIGHT_PADDING,
             labels_y,
             f"{cfg.QA_HEADER_LABEL_DATE} {formatted_date}",
         )
+
+    def _normalize_context(self, context: dict | None) -> dict:
+        ctx = dict(context or {})
+        if not ctx.get(cfg.QA_CTX_PROJECT_KEY) or not ctx.get(cfg.QA_CTX_VERSION_KEY) or not ctx.get(cfg.QA_CTX_PHASE_KEY):
+            inferred = self._infer_context_from_path(getattr(cfg, "IFC_FILE_PATH", "") or "")
+            for k, v in inferred.items():
+                ctx.setdefault(k, v)
+        ctx.setdefault(cfg.QA_CTX_PROJECT_KEY, cfg.QA_EMPTY_STRING)
+        ctx.setdefault(cfg.QA_CTX_VERSION_KEY, cfg.QA_EMPTY_STRING)
+        ctx.setdefault(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)
+        return ctx
+
+    def _infer_context_from_path(self, path: str) -> dict:
+        filename = os.path.basename(path or "")
+        if not filename:
+            return {}
+        stem = filename.rsplit(".", 1)[0]
+        parts = stem.split("_")
+        phase = parts[1] if len(parts) > 1 else ""
+        version = ""
+        for p in reversed(parts):
+            if p.lower().startswith("v") and p[1:].isdigit():
+                version = p
+                break
+        return {
+            cfg.QA_CTX_PROJECT_KEY: stem,
+            cfg.QA_CTX_VERSION_KEY: version,
+            cfg.QA_CTX_PHASE_KEY: phase,
+        }
 
     def _process_categories(self, elements, categories):
 
@@ -496,10 +544,7 @@ class QAReport(Report):
         radius = ring_size / 2
         inner_radius = radius - ring_thickness
         center = radius
-        remaining_percent_value = max(
-            0,
-            min(cfg.QA_PERCENT_SCALE, cfg.QA_PERCENT_SCALE - model_percent_value),
-        )
+        passed_percent_value = max(0, min(cfg.QA_PERCENT_SCALE, model_percent_value))
 
         drawing = Drawing(ring_size, ring_size)
 
@@ -508,19 +553,13 @@ class QAReport(Report):
                 center,
                 center,
                 radius,
-                fillColor=cfg.QA_COMPLIANCE_GREEN,
+                fillColor=cfg.QA_COMPLIANCE_RED,
                 strokeColor=None,
             )
         )
 
-        if remaining_percent_value > 0:
-            self._add_clockwise_segment(
-                drawing,
-                center,
-                radius,
-                remaining_percent_value,
-                cfg.QA_COMPLIANCE_RED,
-            )
+        if passed_percent_value > 0:
+            self._add_clockwise_segment(drawing, center, radius, passed_percent_value, cfg.QA_COMPLIANCE_GREEN)
 
         drawing.add(
             Circle(
@@ -536,11 +575,11 @@ class QAReport(Report):
             String(
                 center,
                 center - cfg.QA_COMPLIANCE_RING_TEXT_Y_OFFSET,
-                self._format_percent(remaining_percent_value),
+                self._format_percent(passed_percent_value),
                 textAnchor="middle",
                 fontName=self.compliance_font_name,
                 fontSize=cfg.QA_COMPLIANCE_RING_TEXT_SIZE,
-                fillColor=cfg.QA_COMPLIANCE_RED,
+                fillColor=cfg.QA_COMPLIANCE_GREEN,
             )
         )
 
@@ -687,12 +726,12 @@ class QAReport(Report):
                     if not isinstance(check, dict):
                         continue
 
-                    element_count = len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
                     result_text = (
                         cfg.QA_RESULTS_RESULT_PASS
                         if self._is_check_successful(check)
                         else cfg.QA_RESULTS_RESULT_FAIL
                     )
+                    element_count = 0 if result_text == cfg.QA_RESULTS_RESULT_PASS else len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
 
                     rows.append(
                         [
@@ -707,11 +746,11 @@ class QAReport(Report):
 
         return rows
 
-    def _collect_failed_validation_reasons(self, severity_to_categories: dict):
+    def _collect_failed_validation_reasons(self, severity_to_categories: dict, severities: tuple[str, ...]):
         
         reasons = []
 
-        for severity_label in cfg.QA_RESULTS_SEVERITY_ORDER:
+        for severity_label in severities:
             categories = severity_to_categories.get(severity_label)
             if not isinstance(categories, dict):
                 continue
@@ -745,12 +784,12 @@ class QAReport(Report):
         style.leading = max(cfg.QA_RESULTS_FAILED_STATUS_FONT_SIZE + 2, style.leading)
         return style
 
-    def _failed_status_content_html(self, reasons: list) -> str:
+    def _status_content_html(self, title: str, note_or_reason_label: str, lines: list[str]) -> str:
         
-        reason_lines = " | ".join(f"• {r}" for r in reasons)
+        body = " | ".join(f"• {r}" for r in lines) if lines else cfg.QA_EMPTY_STRING
         return (
-            f"<b>{cfg.QA_RESULTS_FAILED_STATUS_TITLE}</b><br/>"
-            f"<b>{cfg.QA_RESULTS_FAILED_STATUS_REASON_LABEL}:</b> {reason_lines}"
+            f"<b>{title}</b><br/>"
+            f"<b>{note_or_reason_label}:</b> {body}"
         )
 
     def _failed_status_inner_table_style(self) -> list:
@@ -765,21 +804,77 @@ class QAReport(Report):
         
         return list(style_rules) + [("FONTNAME", (0, 0), (-1, -1), self.compliance_font_name)]
 
-    def _build_failed_status_box(self, severity_to_categories: dict):
+    def _build_status_box(self, severity_to_categories: dict):
         
-        if not cfg.QA_RESULTS_FAILED_STATUS_ENABLED:
+        if not cfg.QA_RESULTS_STATUS_BOX_ENABLED:
             return None
-        reasons = self._collect_failed_validation_reasons(severity_to_categories)
-        if not reasons:
-            return None
+
+        fail_reasons = self._collect_failed_validation_reasons(
+            severity_to_categories,
+            (cfg.QA_SEVERITY_LABEL_BLOCKER, cfg.QA_SEVERITY_LABEL_MAJOR),
+        )
+        warn_reasons = self._collect_failed_validation_reasons(
+            severity_to_categories,
+            (cfg.QA_SEVERITY_LABEL_MINOR, cfg.QA_SEVERITY_LABEL_WARNING),
+        )
+
+        if fail_reasons:
+            title = cfg.QA_RESULTS_STATUS_FAILED_TITLE
+            label = cfg.QA_RESULTS_STATUS_FAILED_REASON_LABEL
+            lines = fail_reasons
+            text_color = cfg.QA_RESULTS_STATUS_FAILED_TEXT_COLOR
+            inner_border_color = cfg.QA_RESULTS_STATUS_FAILED_INNER_BORDER_COLOR
+            outer_bg = cfg.QA_RESULTS_STATUS_FAILED_OUTER_BACKGROUND
+        elif warn_reasons:
+            title = cfg.QA_RESULTS_STATUS_PASSED_WITH_WARNING_TITLE
+            label = cfg.QA_RESULTS_STATUS_PASSED_WITH_WARNING_NOTE_LABEL
+            lines = [cfg.QA_RESULTS_STATUS_PASSED_WITH_WARNING_NOTE_TEXT]
+            text_color = cfg.QA_RESULTS_STATUS_PASSED_WITH_WARNING_TEXT_COLOR
+            inner_border_color = cfg.QA_RESULTS_STATUS_PASSED_WITH_WARNING_INNER_BORDER_COLOR
+            outer_bg = cfg.QA_RESULTS_STATUS_PASSED_WITH_WARNING_OUTER_BACKGROUND
+        else:
+            title = cfg.QA_RESULTS_STATUS_PASSED_TITLE
+            label = cfg.QA_RESULTS_STATUS_PASSED_NOTE_LABEL
+            lines = [cfg.QA_RESULTS_STATUS_PASSED_NOTE_TEXT]
+            text_color = cfg.QA_RESULTS_STATUS_PASSED_TEXT_COLOR
+            inner_border_color = cfg.QA_RESULTS_STATUS_PASSED_INNER_BORDER_COLOR
+            outer_bg = cfg.QA_RESULTS_STATUS_PASSED_OUTER_BACKGROUND
+
         status_style = self._failed_status_style()
-        content = self._failed_status_content_html(reasons)
+        status_style.textColor = text_color
+        content = self._status_content_html(title, label, lines)
         total_width = sum(cfg.QA_RESULTS_LIST_TABLE_COL_WIDTHS)
         inner_width = max(1, total_width - (2 * cfg.QA_RESULTS_FAILED_STATUS_OUTER_PADDING))
         inner_table = Table([[Paragraph(content, status_style)]], colWidths=[inner_width])
-        inner_table.setStyle(TableStyle(self._failed_status_inner_table_style()))
+        inner_table.setStyle(
+            TableStyle(
+                self._with_compliance_font(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_INNER_BACKGROUND),
+                        ("BOX", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_INNER_BORDER_WIDTH, inner_border_color),
+                        ("LEFTPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_CELL_PADDING),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_CELL_PADDING),
+                        ("TOPPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_CELL_PADDING),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_CELL_PADDING),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ]
+                )
+            )
+        )
         outer_table = Table([[inner_table]], colWidths=[total_width])
-        outer_table.setStyle(TableStyle(self._failed_status_outer_table_style()))
+        outer_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, -1), outer_bg),
+                    ("BOX", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_BORDER_WIDTH, cfg.QA_RESULTS_FAILED_STATUS_BORDER_COLOR),
+                    ("LEFTPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_OUTER_PADDING),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_OUTER_PADDING),
+                    ("TOPPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_OUTER_PADDING),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), cfg.QA_RESULTS_FAILED_STATUS_OUTER_PADDING),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]
+            )
+        )
         return outer_table
 
     def _build_results_list_table(self, severity_to_categories: dict) -> Table:
@@ -930,11 +1025,51 @@ class QAReport(Report):
         elements.append(self._build_results_horizontal_divider())
         elements.append(Spacer(1, cfg.QA_RESULTS_TABLE_SPACER_AFTER_DIVIDER))
         elements.append(self._build_results_list_table(severity_to_categories))
-        failed_status_box = self._build_failed_status_box(severity_to_categories)
-        if failed_status_box is not None:
+        status_box = self._build_status_box(severity_to_categories)
+        if status_box is not None:
             elements.append(Spacer(1, cfg.QA_RESULTS_FAILED_STATUS_SPACER_BEFORE))
-            elements.append(failed_status_box)
+            elements.append(status_box)
         elements.append(Spacer(1, cfg.QA_RESULTS_SECTION_SPACER_AFTER))
+
+    def _append_failed_elements_page(self, elements, severity_to_categories: dict):
+        if not cfg.QA_FAILED_ELEMENTS_PAGE_ENABLED:
+            return
+
+        elements.append(PageBreak())
+        elements.append(self.create_heading(1, cfg.QA_FAILED_ELEMENTS_PAGE_TITLE))
+        elements.append(Spacer(1, cfg.QA_FAILED_ELEMENTS_PAGE_TITLE_SPACER))
+
+        rendered_any = False
+        for severity_label in cfg.QA_SEVERITY_ORDER:
+            categories = severity_to_categories.get(severity_label)
+            if not categories or not isinstance(categories, dict):
+                continue
+
+            # filter to only failed checks with at least one failing element
+            failed_categories: dict[str, list] = {}
+            for raw_category_name, checks in categories.items():
+                failed_checks = []
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+                    if self._is_check_successful(check):
+                        continue
+                    if not (check.get(cfg.QA_CHECK_DATA_KEY) or []):
+                        continue
+                    failed_checks.append(check)
+                if failed_checks:
+                    failed_categories[raw_category_name] = failed_checks
+
+            if not failed_categories:
+                continue
+
+            rendered_any = True
+            elements.append(self.create_heading(cfg.QA_DEFAULT_SEVERITY_HEADING_LEVEL, severity_label))
+            elements.append(Spacer(1, cfg.QA_SEVERITY_SPACER_HEIGHT))
+            self._process_categories(elements, failed_categories)
+
+        if not rendered_any:
+            elements.append(self.create_normal_text(cfg.QA_FAILED_ELEMENTS_PAGE_EMPTY_TEXT))
 
     #Build labels row for the compliance section.
     def _build_compliance_section_table(self, category_stats, model_percent_value: float) -> Table:
@@ -1019,10 +1154,12 @@ class QAReport(Report):
 
     # Main PDF generation
 
-    def generate_pdf_report(self, data: list) -> bytes:
+    def generate_pdf_report(self, data: list, context: dict | None = None) -> bytes:
         logger.info(cfg.QA_LOG_INFO_REPORT_START)
 
         self._validate_data(data)
+        if context is not None:
+            self.context = self._normalize_context(context)
 
         buffer = BytesIO()
 
@@ -1043,6 +1180,7 @@ class QAReport(Report):
 
             self._append_compliance_section(elements, severity_to_categories)
             self._append_results_section(elements, severity_to_categories)
+            self._append_failed_elements_page(elements, severity_to_categories)
 
             doc.build(
                 elements,
