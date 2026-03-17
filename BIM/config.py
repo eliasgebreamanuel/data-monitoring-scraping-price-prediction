@@ -433,6 +433,6 @@ class Config:
     ]
 
     # QA report assets
-    QA_LOGO_PATH = os.path.join(os.getcwd(), "BIM", "logo.png")
+    QA_LOGO_PATH = os.path.join(os.getcwd(), "BIM", "report", "assets", "logo.png")
 
 REPORT_FILE_PATH = Config.REPORT_FILE_PATH
