@@ -728,11 +728,17 @@ class QAReport(Report):
                         else cfg.QA_RESULTS_RESULT_FAIL
                     )
                     element_count = 0 if result_text == cfg.QA_RESULTS_RESULT_PASS else len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+                    issue_type = str(
+                        check.get(cfg.QA_CHECK_ISSUE_TYPE_KEY, cfg.QA_EMPTY_STRING)
+                    )
+                    issue_type = cfg.QA_RESULTS_LIST_CHECK_NAME_OVERRIDES.get(
+                        check_id, issue_type
+                    )
 
                     rows.append(
                         [
                             str(check_id),
-                            str(check.get(cfg.QA_CHECK_ISSUE_TYPE_KEY, cfg.QA_EMPTY_STRING)),
+                            issue_type,
                             str(check.get(cfg.QA_CHECK_SEVERITY_KEY, cfg.QA_EMPTY_STRING)),
                             result_text,
                             str(element_count),
@@ -1031,11 +1037,7 @@ class QAReport(Report):
         if not cfg.QA_FAILED_ELEMENTS_PAGE_ENABLED:
             return
 
-        elements.append(PageBreak())
-        elements.append(self.create_heading(1, cfg.QA_FAILED_ELEMENTS_PAGE_TITLE))
-        elements.append(Spacer(1, cfg.QA_FAILED_ELEMENTS_PAGE_TITLE_SPACER))
-
-        rendered_any = False
+        failed_by_severity: list[tuple[str, dict[str, list]]] = []
         for severity_label in cfg.QA_SEVERITY_ORDER:
             categories = severity_to_categories.get(severity_label)
             if not categories or not isinstance(categories, dict):
@@ -1059,13 +1061,20 @@ class QAReport(Report):
             if not failed_categories:
                 continue
 
-            rendered_any = True
+            failed_by_severity.append((severity_label, failed_categories))
+
+        # Avoid adding a header-only page when there are no failed elements to show.
+        if not failed_by_severity:
+            return
+
+        elements.append(PageBreak())
+        elements.append(self.create_heading(1, cfg.QA_FAILED_ELEMENTS_PAGE_TITLE))
+        elements.append(Spacer(1, cfg.QA_FAILED_ELEMENTS_PAGE_TITLE_SPACER))
+
+        for severity_label, failed_categories in failed_by_severity:
             elements.append(self.create_heading(cfg.QA_DEFAULT_SEVERITY_HEADING_LEVEL, severity_label))
             elements.append(Spacer(1, cfg.QA_SEVERITY_SPACER_HEIGHT))
             self._process_categories(elements, failed_categories)
-
-        if not rendered_any:
-            elements.append(self.create_normal_text(cfg.QA_FAILED_ELEMENTS_PAGE_EMPTY_TEXT))
 
     #Build labels row for the compliance section.
     def _build_compliance_section_table(self, category_stats, model_percent_value: float) -> Table:

@@ -141,7 +141,7 @@ class Config:
     QA_HEADER_LABEL_VERSION_X = 300
     QA_HEADER_LABEL_PHASE_X = 380
     QA_HEADER_VALUE_PROJECT_X = 92
-    QA_HEADER_VALUE_VERSION_X = 278
+    QA_HEADER_VALUE_VERSION_X = 356
     QA_HEADER_VALUE_PHASE_X = 436
     QA_HEADER_VALUE_FONT_SIZE = 11
 
@@ -316,7 +316,7 @@ class Config:
         ("ALIGN", (0, 0), (0, 0), "LEFT"),
         ("ALIGN", (2, 0), (2, 0), "LEFT"),
     ]
-    QA_RESULTS_TABLE_SPACER_AFTER_DIVIDER = 4
+    QA_RESULTS_TABLE_SPACER_AFTER_DIVIDER = 0
     QA_RESULTS_LIST_TABLE_HEADERS = (
         "Check ID",
         "Name",
@@ -324,6 +324,10 @@ class Config:
         "Result",
         "Element Count",
     )
+    QA_RESULTS_LIST_CHECK_NAME_OVERRIDES = {
+        8: "All quantities are positive and non-zero",
+        14: "Model element name defined",
+    }
     QA_RESULTS_LIST_TABLE_COL_WIDTHS = (48, 228, 70, 55, 74)
     QA_RESULTS_LIST_HEADER_BACKGROUND = QA_COLOR_GREEN
     QA_RESULTS_LIST_ROW_BACKGROUND = QA_COLOR_WHITE
@@ -426,7 +430,7 @@ class Config:
     QA_RESULTS_LABEL_SPACER = 2
     QA_RESULTS_DONUT_SPACER = 2
 
-    QA_RESULTS_DONUT_SIZE = 125
+    QA_RESULTS_DONUT_SIZE = 120
     QA_RESULTS_DONUT_THICKNESS = 30
     QA_RESULTS_DONUT_LABEL_RING_SCALE = 0.62
     QA_RESULTS_DONUT_LABEL_Y_OFFSET = 3
