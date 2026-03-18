@@ -9,9 +9,10 @@ class Config:
     # IFC_FILE_PATH = os.getcwd() + "/BIM/models/Anna_Rossi _AR_CON_20260223_V01.ifc"
     # IFC_FILE_PATH = os.getcwd() + "/BIM/models/ANR_CON_AR_20260227_v1.1.ifc"
 
-    # Valid IFC filename model
-    # Make sure the file "ANR_CON_AR_20260303.ifc" exists under BIM/models.
-    IFC_FILE_PATH = os.getcwd() + "/BIM/models/" + "ANR_CON_AR_20260303_v2.ifc"
+    # NOTE: API workflow does NOT use this. The IFC comes from the upload.
+    # Keep empty by default to avoid accidentally validating a hardcoded model.
+    # Set this only for local/offline testing when not using the API.
+    IFC_FILE_PATH = ""
 
 
     IFC_MODEL2_FILE_PATH = os.getcwd() + "/BIM/models/" + "ANR_CON_AR_20260227_v1.1.ifc"

@@ -8,8 +8,9 @@ from ..utility.qa_check_response import QACheckResponse
 
 class MajorChecks:
     """MAJOR-level checks: model size and quantity consistency across versions."""
-    def __init__(self, bim_getters=None):
-        self.ifc_model = BIMGetters.load_ifc_model()
+    def __init__(self, bim_getters=None, ifc_model_path: str | None = None):
+        self.ifc_model_path = ifc_model_path or ""
+        self.ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
         self.bim_getters = BIMGetters(self.ifc_model)
 
 
@@ -26,11 +27,9 @@ class MajorModelIdentityChecks(MajorChecks):
         Returns True if within limit, False otherwise. Returns False if file path is missing or not found.
         """
         try:
-            if not hasattr(Config, "IFC_FILE_PATH") or not Config.IFC_FILE_PATH:
-                print("IFC file path is not set in Config.")
-                return QACheckResponse.failure(Config.MAJOR, [], "IFC file path is not set in Config.", None)
-
-            file_path = Config.IFC_FILE_PATH
+            file_path = self.ifc_model_path or getattr(Config, "IFC_FILE_PATH", "") or ""
+            if not file_path:
+                return QACheckResponse.failure(Config.MAJOR, [], "IFC file path is not set.", None)
             if not os.path.isfile(file_path):
                 print(f"IFC file not found at path: {file_path}")
                 return QACheckResponse.failure(Config.MAJOR, [], "IFC file not found at path: {file_path}", None)

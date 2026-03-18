@@ -274,10 +274,6 @@ class QAReport(Report):
 
     def _normalize_context(self, context: dict | None) -> dict:
         ctx = dict(context or {})
-        if not ctx.get(cfg.QA_CTX_PROJECT_KEY) or not ctx.get(cfg.QA_CTX_VERSION_KEY) or not ctx.get(cfg.QA_CTX_PHASE_KEY):
-            inferred = self._infer_context_from_path(getattr(cfg, "IFC_FILE_PATH", "") or "")
-            for k, v in inferred.items():
-                ctx.setdefault(k, v)
         ctx.setdefault(cfg.QA_CTX_PROJECT_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_VERSION_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)
