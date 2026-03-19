@@ -1,4 +1,4 @@
-from .report.qa_report import QAReport
+from BIM.report.qa_report import QAReport
 from .qa_report_data import data
 
 """

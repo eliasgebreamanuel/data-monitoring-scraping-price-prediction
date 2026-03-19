@@ -1,13 +1,18 @@
+import logging
+
 from fastapi import APIRouter, Request, File, UploadFile, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+
 from .task_handler import TaskHandler
+from ..report.qa_report import QAReport
 
 qa_router = APIRouter(prefix="/bim/qa", tags=["QA"])
+logger = logging.getLogger(__name__)
+
 
 @qa_router.post("/")
 async def qa_root(request: Request):
     """
-    Placeholder POST endpoint for /bim/qa.
     Expects JSON payload and returns confirmation.
     """
     data = await request.json()
@@ -15,22 +20,118 @@ async def qa_root(request: Request):
 
 
 @qa_router.post("/check")
-async def check(file: UploadFile = File(...)):
+async def check(request: Request, file: UploadFile = File(...)):
     """
-    Accepts a binary file, validates it is not empty, and returns appropriate
-    error messages for invalid requests.
+    Runs the QA task handler and returns the generated PDF report as a
+    binary response. 
     """
-    contents = await file.read()
-    if not contents:
-        raise HTTPException(
-            status_code=400,
-            detail="File must not be empty.",
+    route_path = f"{qa_router.prefix}/check"
+
+    try:
+        contents = await file.read()
+        if not contents:
+            logger.error("Empty upload received at route=%s", route_path)
+            raise HTTPException(
+                status_code=400,
+                detail="File must not be empty.",
+            )
+
+        # Persist uploaded IFC to a temporary file so that all
+        # downstream checks operate on THIS model.
+        import tempfile, os
+        suffix = os.path.splitext(file.filename or "")[1] or ".ifc"
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(contents)
+            tmp_path = tmp.name
+
+        uploaded_filename = file.filename or ""
+        filename_stem = os.path.splitext(uploaded_filename)[0]
+        filename_parts = filename_stem.split("_") if filename_stem else []
+        inferred_phase = filename_parts[1] if len(filename_parts) > 1 else ""
+        inferred_version = ""
+        for part in reversed(filename_parts):
+            if part.lower().startswith("v") and part[1:].replace(".", "").isdigit():
+                inferred_version = part
+                break
+
+        report_context = {
+            "project": (
+                request.headers.get("x-project-name")
+                or request.headers.get("project-name")
+                or request.headers.get("x-project")
+                or request.headers.get("project")
+                or filename_stem
+            ),
+            "version": (
+                request.headers.get("x-version")
+                or request.headers.get("version")
+                or inferred_version
+            ),
+            "phase": (
+                request.headers.get("x-phase")
+                or request.headers.get("phase")
+                or inferred_phase
+            ),
+        }
+
+        task_handler = TaskHandler(ifc_model_path=tmp_path)
+        qa_data = task_handler.run_and_print()
+
+        if qa_data is None:
+            logger.error("QA data generation failed at route=%s", route_path)
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to generate QA data.",
+            )
+
+        report = QAReport(context=report_context)
+        try:
+            pdf_binary = report.generate_pdf_report(qa_data, context=report_context)
+        except (ValueError, TypeError) as validation_error:
+            logger.exception(
+                "Report validation error at route=%s: %s",
+                route_path,
+                validation_error,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail=f"Invalid QA data for report generation: {validation_error}",
+            ) from validation_error
+        except Exception as error:
+            logger.exception(
+                "Report generation error at route=%s: %s",
+                route_path,
+                error,
+            )
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to generate QA report: {error}",
+            ) from error
+
+        if not pdf_binary:
+            logger.error("Generated empty QA report at route=%s", route_path)
+            raise HTTPException(
+                status_code=500,
+                detail="Generated QA report is empty.",
+            )
+
+        return Response(
+            content=pdf_binary,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="qa_report.pdf"'
+            },
         )
-    task_handler = TaskHandler()
-    result = task_handler.run_and_print()
-    return JSONResponse({
-        "message": "Check complete.",
-        "filename": file.filename or "unknown",
-        "size": len(contents),
-        "result": result,
-    })
+
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception(
+            "Unexpected error at route=%s: %s",
+            route_path,
+            error,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail=f"Unexpected error while processing QA check: {error}",
+        ) from error

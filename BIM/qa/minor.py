@@ -4,8 +4,9 @@ from ..config import Config
 from ..utility.qa_check_response import QACheckResponse
 
 class MinorChecks:
-    def __init__(self, bim_getters=None):
-        self.ifc_model = BIMGetters.load_ifc_model()
+    def __init__(self, bim_getters=None, ifc_model_path: str | None = None):
+        self.ifc_model_path = ifc_model_path or ""
+        self.ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
         self.bim_getters = BIMGetters(self.ifc_model)
 
 class MinorModelIdentityChecks(MinorChecks):

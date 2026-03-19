@@ -33,3 +33,4 @@ htmlcov/
 Thumbs.db
 Scraper/docs/
 Scraper/output/
+*cache
