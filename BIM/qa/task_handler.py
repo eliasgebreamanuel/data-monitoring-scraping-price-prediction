@@ -26,7 +26,8 @@ class TaskHandler:
     collects their placeholder responses, and outputs one combined result.
     """
 
-    def __init__(self):
+    def __init__(self, ifc_model_path: str | None = None):
+        self.ifc_model_path = ifc_model_path or ""
         self._subtasks = [
             self._run_blocker_checks,
             self._run_major_check,
@@ -37,13 +38,13 @@ class TaskHandler:
     def _run_blocker_checks(self) -> dict:
         """Run blocker checks: placeholder response."""
         try:
-            blocker_categorization_checker = BlockerCategorizationChecks()
+            blocker_categorization_checker = BlockerCategorizationChecks(ifc_model_path=self.ifc_model_path)
             categorization_qa_checks_response = blocker_categorization_checker.run_checklist()
             
-            geometry_dimensionality_checker = BlockerGeometryDimensionalityChecks()
+            geometry_dimensionality_checker = BlockerGeometryDimensionalityChecks(ifc_model_path=self.ifc_model_path)
             geometry_dimensionality_qa_checks = geometry_dimensionality_checker.run_checklist()
 
-            quantity_computability_checker = BlockerQuantityComputabilityChecks()            
+            quantity_computability_checker = BlockerQuantityComputabilityChecks(ifc_model_path=self.ifc_model_path)
             quantity_computability_qa_checks = quantity_computability_checker.run_checklist()
 
             blocker_qa_checks_response = {
@@ -62,10 +63,10 @@ class TaskHandler:
     def _run_major_check(self) -> dict:
         """Run major check: placeholder response."""
         try:
-            major_model_identity_checks = MajorModelIdentityChecks()
+            major_model_identity_checks = MajorModelIdentityChecks(ifc_model_path=self.ifc_model_path)
             model_identity_qa_checks = major_model_identity_checks.run_checklist()
 
-            major_quantity_computability_checks = MajorQuantityComputabilityChecks()
+            major_quantity_computability_checks = MajorQuantityComputabilityChecks(ifc_model_path=self.ifc_model_path)
             quantity_computability_qa_checks = major_quantity_computability_checks.run_checklist()
 
             major_qa_checks_response = {
@@ -83,10 +84,10 @@ class TaskHandler:
     def _run_minor_checks(self) -> dict:
         """Run minor checks: placeholder response."""
         try:
-            minor_model_identity_checks = MinorModelIdentityChecks()
+            minor_model_identity_checks = MinorModelIdentityChecks(ifc_model_path=self.ifc_model_path)
             model_identity_qa_checks = minor_model_identity_checks.run_checklist()
 
-            minor_categorization_checks = MinorCategorizationChecks()
+            minor_categorization_checks = MinorCategorizationChecks(ifc_model_path=self.ifc_model_path)
             categorization_qa_checks = minor_categorization_checks.run_checklist()
 
             minor_qa_checks_response = {
@@ -102,10 +103,10 @@ class TaskHandler:
     def _run_warning_checks(self) -> dict:
         """Run warning checks: placeholder response."""
         try:
-            warning_model_identity_checks = WarningModelIdentityChecks()
+            warning_model_identity_checks = WarningModelIdentityChecks(ifc_model_path=self.ifc_model_path)
             model_identity_qa_checks = warning_model_identity_checks.run_checklist()
 
-            warning_categorization_checks = WarningCategorizationChecks()
+            warning_categorization_checks = WarningCategorizationChecks(ifc_model_path=self.ifc_model_path)
             categorization_qa_checks = warning_categorization_checks.run_checklist()
 
             warning_qa_checks_response = {

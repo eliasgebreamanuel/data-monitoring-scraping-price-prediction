@@ -7,9 +7,10 @@ from ..utility.qa_check_response import QACheckResponse
 
 
 class BlockerChecks:
-    def __init__(self, bim_getters=None, multi_model = False):
-            # model v1
-        self.ifc_model = BIMGetters.load_ifc_model()
+    def __init__(self, bim_getters=None, multi_model: bool = False, ifc_model_path: str | None = None):
+        # model v1
+        self.ifc_model_path = ifc_model_path or ""
+        self.ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
         self.bim_getters = BIMGetters(self.ifc_model)
         self.elements_with_properties = self.bim_getters.list_elements_and_print_names()
         
