@@ -5,3 +5,5 @@ python-multipart
 pandas
 reportlab
 pytest
+psycopg[binary]
+python-dotenv
