@@ -1,3 +1,10 @@
+-- =============================================================================
+-- REFERENCE ONLY — not the default migration applied by db.apply_schema.
+--
+-- Canonical schema for tooling and tests: db/schema.sql (hand-written DDL).
+-- This file is a pg_dump snapshot (\restrict, SET *, verbose headers). Use only
+-- if you explicitly set SCHEMA_SQL to this path; prefer db/schema.sql for reviews.
+-- =============================================================================
 --
 -- PostgreSQL database dump
 --
