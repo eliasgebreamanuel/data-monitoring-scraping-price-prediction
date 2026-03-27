@@ -46,6 +46,129 @@ class Config:
     MAJOR = 'MAJOR'
     MINOR = 'MINOR'
     WARNING = 'WARNING'
+
+    # QTO report configuration
+    QTO_REPORT_TITLE = "Quantity Takeoff Report"
+    QTO_HEADER_TITLE_X = 30
+    QTO_HEADER_TITLE_Y_OFFSET = 20
+    QTO_HEADER_TITLE_FONT_SIZE = 14
+    QTO_HEADER_LABELS_Y_OFFSET = 16
+    QTO_HEADER_LABEL_FONT_SIZE = 10
+    QTO_HEADER_LABEL_PROJECT_X = 30
+    QTO_HEADER_LABEL_VERSION_X = 300
+    QTO_HEADER_LABEL_PHASE_X = 400
+    QTO_HEADER_LABEL_DATE_RIGHT_PADDING = 30
+    QTO_DATE_FORMAT = "%Y-%m-%d"
+    QTO_HEADER_LABEL_PROJECT_TEXT = "Project"
+    QTO_HEADER_LABEL_VERSION_TEXT = "Version"
+    QTO_HEADER_LABEL_PHASE_TEXT = "Phase"
+
+    QTO_TABLE_GRID_WIDTH = 0.5
+    QTO_TABLE_FONT_SIZE = 9
+    QTO_TABLE_VALIGN = "MIDDLE"
+    QTO_TABLE_REPEAT_ROWS = 1
+
+    QTO_EMPTY_CELL_VALUE = "-"
+    QTO_TYPE_UNKNOWN = "Unknown"
+    QTO_NAME_DIMENSIONS_REGEX = r"(\d+)\s*[xX]\s*(\d+)"
+    QTO_IS_EXTERNAL_TRUE_VALUES = frozenset({"true", "1", "yes"})
+
+    QTO_CLASS_WALL_STANDARD = "IfcWallStandardCase"
+    QTO_CLASS_SLAB = "IfcSlab"
+    QTO_CLASS_COLUMN = "IfcColumn"
+    QTO_CLASS_RAILING = "IfcRailing"
+    QTO_CLASS_BEAM = "IfcBeam"
+
+    QTO_SECTION_CONCRETE_TITLE = "1. Concrete works"
+    QTO_SECTION_CONCRETE_DESC = "This section includes reinforced concrete structural elements extracted from the model."
+    QTO_SECTION_CONCRETE_COLUMN_TITLE = "1.1 Column"
+    QTO_SECTION_CONCRETE_SLAB_TITLE = "1.2 Slab"
+    QTO_SECTION_MASONRY_TITLE = "2. Masonry works"
+    QTO_SECTION_MASONRY_DESC = "This section includes masonry wall elements extracted from the model."
+    QTO_SECTION_MASONRY_EXTERNAL_TITLE = "2.1 External"
+    QTO_SECTION_MASONRY_INTERNAL_TITLE = "2.2 Internal"
+    QTO_SECTION_RAILING_TITLE = "3. Railing works"
+    QTO_SECTION_RAILING_DESC = "This section includes Railing elements extracted from the model."
+    QTO_SECTION_RAILING_GLASS_TITLE = "3.1 Glass railing"
+
+    QTO_ITEM_PREFIX_COLUMN = "1.1"
+    QTO_ITEM_PREFIX_SLAB = "1.2"
+    QTO_ITEM_PREFIX_MASONRY = "2.1"
+    QTO_ITEM_PREFIX_RAILING = "3.1"
+
+    QTO_SPACER_4 = 4
+    QTO_SPACER_6 = 6
+    QTO_SPACER_8 = 8
+    QTO_SPACER_10 = 10
+    QTO_SPACER_12 = 12
+
+    QTO_COLUMN_TABLE_HEADERS = (
+        "Item No",
+        "Type",
+        "Count",
+        "Width (mm)",
+        "Depth (mm)",
+        "Net volume (m3)",
+        "Total Net Volume (m3)",
+    )
+    QTO_COLUMN_TABLE_WIDTHS = (50, 120, 45, 60, 60, 100, 110)
+
+    QTO_SLAB_TABLE_HEADERS = (
+        "Item No",
+        "Type",
+        "Count",
+        "Thickness(cm)",
+        "Net Area(m2)",
+        "Net Volume(m3)",
+        "Total Net Volume(m3)",
+    )
+    QTO_SLAB_TABLE_WIDTHS = (50, 120, 45, 60, 60, 100, 110)
+
+    QTO_MASONRY_TABLE_HEADERS = (
+        "Item No",
+        "Type",
+        "Count",
+        "Thickness(cm)",
+        "Net Area(m2)",
+    )
+    QTO_MASONRY_TABLE_WIDTHS = (55, 175, 45, 70, 100)
+
+    QTO_RAILING_TABLE_HEADERS = (
+        "Item No",
+        "Type",
+        "Count",
+        "Height",
+        "Length",
+    )
+    QTO_RAILING_TABLE_WIDTHS = (55, 195, 45, 75, 90)
+
+    QTO_MASONRY_INTERNAL_TOKENS = ("ar_int", "_int_", "interior")
+    QTO_MASONRY_EXTERNAL_TOKENS = ("ar_ext", "_ext_", "exterior")
+    QTO_LOG_WARNING_FONT_REGISTRATION = "QTO font registration failed, using fallback: %s"
+    QTO_LOG_WARNING_LOGO_DRAW = "Failed to draw QTO logo: %s"
+
+    QTO_KEY_PROPERTIES = "Properties"
+    QTO_KEY_BASE_QUANTITIES = "BaseQuantities"
+    QTO_KEY_IFC_TYPE = "IFC Type"
+    QTO_KEY_NAME = "Name"
+    QTO_KEY_IS_EXTERNAL = "IsExternal"
+    QTO_KEY_REFERENCE = "Reference"
+
+    QTO_PSET_WALL_COMMON = "Pset_WallCommon"
+    QTO_PSET_RAILING_COMMON = "Pset_RailingCommon"
+    QTO_PSET_QTO = "Pset_QuantityTakeOff"
+
+    QTO_BUCKET_EXTERNAL = "external"
+    QTO_BUCKET_INTERNAL = "internal"
+
+    QTO_QUANTITY_WIDTH = "Width"
+    QTO_QUANTITY_NET_VOLUME = "NetVolume"
+    QTO_QUANTITY_NET_AREA = "NetArea"
+    QTO_QUANTITY_NET_SIDE_AREA = "NetSideArea"
+    QTO_QUANTITY_LENGTH = "Length"
+    QTO_PROPERTY_HEIGHT = "Height"
+
+    QTO_NUMBER_DECIMALS = 2
     
 
     # QA report configuration
