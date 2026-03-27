@@ -26,3 +26,8 @@ python -m BIM.qa_main
 ```
 python -m pytest BIM/test_qa.py 
 ```
+
+7. Run QTO report 
+```
+python test.main
+```
