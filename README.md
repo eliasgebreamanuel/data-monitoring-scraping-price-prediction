@@ -93,8 +93,6 @@ From **`Scraper/`**:
 
 PostgreSQL settings are loaded from the **project root `.env`** (see `.env.example`). Shared helpers live under **`db/`** (e.g. `connection.py`, `schema.sql`, `apply_schema.py`).
 
-**Schema files:** `db/schema.sql` is the **canonical** migration applied by `python -m db.apply_schema` (default). The file `wave1_schema.sql` at the repo root is a **pg_dump snapshot for reference only** (verbose dump headers); see `db/README.md`.
-
 Each microservice keeps its own **`database/`** package (independent code, same physical database in dev):
 
 | Location | Role |
