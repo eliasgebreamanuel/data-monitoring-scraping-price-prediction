@@ -168,6 +168,21 @@ class Config:
     QTO_QUANTITY_LENGTH = "Length"
     QTO_PROPERTY_HEIGHT = "Height"
 
+    QTO_BASE_QUANTITY_KEYS = (
+        "NetVolume",
+        "GrossVolume",
+        "GrossSideArea",
+        "NetSideArea",
+        "GrossFootprintArea",
+        "GrossArea",
+        "NetArea",
+        "Area",
+        "Length",
+        "CrossSectionArea",
+        "OuterSurfaceArea",
+        "Perimeter",
+    )
+
     QTO_NUMBER_DECIMALS = 2
     
 

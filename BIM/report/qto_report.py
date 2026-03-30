@@ -20,11 +20,18 @@ class QTOReport(Report):
 
     def __init__(self, context: dict | None = None):
         self.context = dict(context or {})
-        self.styles = getSampleStyleSheet()
+        try:
+            self.styles = getSampleStyleSheet()
+        except Exception as error:
+            logger.exception("Failed to initialize sample styles for QTO report: %s", error)
+            raise
         self.font_name = self._register_primary_font()
 
-        self.styles[cfg.QA_STYLE_BODY_TEXT].fontName = self.font_name
-        self.styles[cfg.QA_STYLE_HEADING_2].fontName = self.font_name
+        try:
+            self.styles[cfg.QA_STYLE_BODY_TEXT].fontName = self.font_name
+            self.styles[cfg.QA_STYLE_HEADING_2].fontName = self.font_name
+        except KeyError as error:
+            logger.warning("QTO style key missing while applying fonts: %s", error)
     """ register the primary font for the report. """
     def _register_primary_font(self) -> str:
         try:
@@ -37,87 +44,95 @@ class QTOReport(Report):
             return cfg.QA_FONT_FALLBACK_NAME
     """ draw the header on each page of the PDF report. """
     def _draw_header(self, canvas, doc):
-        page_width, page_height = A4
+        try:
+            page_width, page_height = A4
 
-        canvas.setFillColor(cfg.QA_PAGE_BACKGROUND_COLOR)
-        canvas.rect(0, 0, page_width, page_height, stroke=0, fill=1)
+            canvas.setFillColor(cfg.QA_PAGE_BACKGROUND_COLOR)
+            canvas.rect(0, 0, page_width, page_height, stroke=0, fill=1)
 
-        top_margin = cfg.QA_HEADER_TOP_MARGIN
-        banner_height = cfg.QA_HEADER_BANNER_HEIGHT
-        banner_y = page_height - top_margin - banner_height
+            top_margin = cfg.QA_HEADER_TOP_MARGIN
+            banner_height = cfg.QA_HEADER_BANNER_HEIGHT
+            banner_y = page_height - top_margin - banner_height
 
-        canvas.setFillColor(cfg.QA_HEADER_BANNER_COLOR)
-        canvas.rect(0, banner_y, page_width, banner_height, stroke=0, fill=1)
+            canvas.setFillColor(cfg.QA_HEADER_BANNER_COLOR)
+            canvas.rect(0, banner_y, page_width, banner_height, stroke=0, fill=1)
 
-        if getattr(cfg, cfg.QA_LOGO_PATH_ATTR, None):
-            try:
-                logo_h = cfg.QA_HEADER_LOGO_HEIGHT
-                logo_w = cfg.QA_HEADER_LOGO_WIDTH
-                logo_x = cfg.QA_HEADER_LOGO_X
-                logo_y = page_height - top_margin - logo_h + cfg.QA_HEADER_LOGO_Y_OFFSET
-                canvas.drawImage(
-                    cfg.QA_LOGO_PATH,
-                    logo_x,
-                    logo_y,
-                    width=logo_w,
-                    height=logo_h,
-                    preserveAspectRatio=True,
-                    mask="auto",
-                )
-            except Exception as error:
-                logger.warning(cfg.QTO_LOG_WARNING_LOGO_DRAW, error)
+            if getattr(cfg, cfg.QA_LOGO_PATH_ATTR, None):
+                try:
+                    logo_h = cfg.QA_HEADER_LOGO_HEIGHT
+                    logo_w = cfg.QA_HEADER_LOGO_WIDTH
+                    logo_x = cfg.QA_HEADER_LOGO_X
+                    logo_y = page_height - top_margin - logo_h + cfg.QA_HEADER_LOGO_Y_OFFSET
+                    canvas.drawImage(
+                        cfg.QA_LOGO_PATH,
+                        logo_x,
+                        logo_y,
+                        width=logo_w,
+                        height=logo_h,
+                        preserveAspectRatio=True,
+                        mask="auto",
+                    )
+                except Exception as error:
+                    logger.warning(cfg.QTO_LOG_WARNING_LOGO_DRAW, error)
 
-        canvas.setFillColor(cfg.QA_HEADER_TEXT_COLOR)
-        canvas.setFont(self.font_name, cfg.QTO_HEADER_TITLE_FONT_SIZE)
-        canvas.drawString(
-            cfg.QTO_HEADER_TITLE_X,
-            banner_y + banner_height - cfg.QTO_HEADER_TITLE_Y_OFFSET,
-            cfg.QTO_REPORT_TITLE,
-        )
+            canvas.setFillColor(cfg.QA_HEADER_TEXT_COLOR)
+            canvas.setFont(self.font_name, cfg.QTO_HEADER_TITLE_FONT_SIZE)
+            canvas.drawString(
+                cfg.QTO_HEADER_TITLE_X,
+                banner_y + banner_height - cfg.QTO_HEADER_TITLE_Y_OFFSET,
+                cfg.QTO_REPORT_TITLE,
+            )
 
-        canvas.setFont(self.font_name, cfg.QTO_HEADER_LABEL_FONT_SIZE)
-        labels_y = banner_y + cfg.QTO_HEADER_LABELS_Y_OFFSET
-        canvas.drawString(
-            cfg.QTO_HEADER_LABEL_PROJECT_X,
-            labels_y,
-            f"{cfg.QTO_HEADER_LABEL_PROJECT_TEXT}: {self.context.get('project', '')}",
-        )
-        canvas.drawString(
-            cfg.QTO_HEADER_LABEL_VERSION_X,
-            labels_y,
-            f"{cfg.QTO_HEADER_LABEL_VERSION_TEXT}: {self.context.get('version', '')}",
-        )
-        canvas.drawString(
-            cfg.QTO_HEADER_LABEL_PHASE_X,
-            labels_y,
-            f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.context.get('phase', '')}",
-        )
-        canvas.drawRightString(
-            page_width - cfg.QTO_HEADER_LABEL_DATE_RIGHT_PADDING,
-            labels_y,
-            datetime.now().strftime(cfg.QTO_DATE_FORMAT),
-        )
+            canvas.setFont(self.font_name, cfg.QTO_HEADER_LABEL_FONT_SIZE)
+            labels_y = banner_y + cfg.QTO_HEADER_LABELS_Y_OFFSET
+            canvas.drawString(
+                cfg.QTO_HEADER_LABEL_PROJECT_X,
+                labels_y,
+                f"{cfg.QTO_HEADER_LABEL_PROJECT_TEXT}: {self.context.get('project', '')}",
+            )
+            canvas.drawString(
+                cfg.QTO_HEADER_LABEL_VERSION_X,
+                labels_y,
+                f"{cfg.QTO_HEADER_LABEL_VERSION_TEXT}: {self.context.get('version', '')}",
+            )
+            canvas.drawString(
+                cfg.QTO_HEADER_LABEL_PHASE_X,
+                labels_y,
+                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.context.get('phase', '')}",
+            )
+            canvas.drawRightString(
+                page_width - cfg.QTO_HEADER_LABEL_DATE_RIGHT_PADDING,
+                labels_y,
+                datetime.now().strftime(cfg.QTO_DATE_FORMAT),
+            )
+        except Exception as error:
+            logger.exception("Failed to draw QTO report header: %s", error)
+            raise
     """ build a styled table for the PDF report with given headers, rows, and column widths. """
     def _build_table(self, headers: list[str], rows: list[list[str]], col_widths: list[int]) -> Table:
-        table = Table(
-            [headers] + rows,
-            repeatRows=cfg.QTO_TABLE_REPEAT_ROWS,
-            colWidths=col_widths,
-        )
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
-                    ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
-                    ("FONTNAME", (0, 0), (-1, -1), self.font_name),
-                    ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
-                    ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
-                ]
+        try:
+            table = Table(
+                [headers] + rows,
+                repeatRows=cfg.QTO_TABLE_REPEAT_ROWS,
+                colWidths=col_widths,
             )
-        )
-        return table
+            table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
+                        ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
+                        ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
+                        ("FONTNAME", (0, 0), (-1, -1), self.font_name),
+                        ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
+                        ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
+                    ]
+                )
+            )
+            return table
+        except Exception as error:
+            logger.exception("Failed to build QTO table with headers=%s: %s", headers, error)
+            raise
     """ convert a value to float, returning a default if conversion fails. """
     def _to_float(self, value, default: float = 0.0) -> float:
         try:
@@ -125,24 +140,52 @@ class QTOReport(Report):
                 return default
             return float(value)
         except (TypeError, ValueError):
+            logger.debug("Failed to convert value to float: %r. Using default=%s", value, default)
             return default
 
     def _fmt_number(self, value: float) -> str:
         return format(value, f".{cfg.QTO_NUMBER_DECIMALS}f")
     """ extract a quantity value from an element's properties, using a specified key and default. """
     def _quantity(self, element: dict, key: str, default: float = 0.0) -> float:
+        if not isinstance(element, dict):
+            logger.warning("Invalid element type in _quantity: %s", type(element).__name__)
+            return default
         props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
+        if not isinstance(props, dict):
+            logger.warning("Invalid properties type in _quantity for key='%s': %s", key, type(props).__name__)
+            return default
         bq = props.get(cfg.QTO_KEY_BASE_QUANTITIES) or {}
+        if not isinstance(bq, dict):
+            logger.warning("Invalid base quantities type in _quantity for key='%s': %s", key, type(bq).__name__)
+            return default
         return self._to_float(bq.get(key), default)
     """ extract a property value from an element's properties, using specified keys and default. """
     def _property(self, element: dict, pset_key: str, prop_key: str, default: float = 0.0) -> float:
+        if not isinstance(element, dict):
+            logger.warning("Invalid element type in _property: %s", type(element).__name__)
+            return default
         props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
+        if not isinstance(props, dict):
+            logger.warning("Invalid properties type in _property: %s", type(props).__name__)
+            return default
         pset = props.get(pset_key) or {}
+        if not isinstance(pset, dict):
+            logger.warning("Invalid pset type in _property for pset='%s': %s", pset_key, type(pset).__name__)
+            return default
         return self._to_float(pset.get(prop_key), default)
     
     def _is_external(self, element: dict, pset_key: str) -> bool:
+        if not isinstance(element, dict):
+            logger.warning("Invalid element type in _is_external: %s", type(element).__name__)
+            return False
         props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
+        if not isinstance(props, dict):
+            logger.warning("Invalid properties type in _is_external: %s", type(props).__name__)
+            return False
         pset = props.get(pset_key) or {}
+        if not isinstance(pset, dict):
+            logger.warning("Invalid pset type in _is_external for pset='%s': %s", pset_key, type(pset).__name__)
+            return False
         value = pset.get(cfg.QTO_KEY_IS_EXTERNAL)
 
         if isinstance(value, bool):
@@ -154,7 +197,12 @@ class QTOReport(Report):
         return False
 
     def _type_label(self, element: dict) -> str:
+        if not isinstance(element, dict):
+            logger.warning("Invalid element type in _type_label: %s", type(element).__name__)
+            return cfg.QTO_TYPE_UNKNOWN
         props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
+        if not isinstance(props, dict):
+            props = {}
         qto = props.get(cfg.QTO_PSET_QTO)
         if isinstance(qto, dict) and qto.get(cfg.QTO_KEY_REFERENCE):
             return str(qto[cfg.QTO_KEY_REFERENCE])
@@ -197,12 +245,17 @@ class QTOReport(Report):
             cfg.QTO_CLASS_BEAM: [],
         }
 
+        skipped_invalid = 0
         for element in data or []:
             if not isinstance(element, dict):
+                skipped_invalid += 1
                 continue
             ifc_type = str(element.get(cfg.QTO_KEY_IFC_TYPE, ""))
             if ifc_type in grouped:
                 grouped[ifc_type].append(element)
+
+        if skipped_invalid:
+            logger.info("Skipped %d invalid QTO elements while grouping classes.", skipped_invalid)
 
         return grouped
 
@@ -447,23 +500,40 @@ class QTOReport(Report):
         )
 
     def generate_pdf_report(self, data: list) -> bytes:
-        grouped_classes = self._collect_class_elements(data)
-        elements = []
-        self._append_concrete_section(elements, grouped_classes)
-        self._append_masonry_section(elements, grouped_classes)
-        self._append_railing_section(elements, grouped_classes)
-
         buffer = BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=A4,
-            leftMargin=cfg.QA_REPORT_LEFT_MARGIN,
-            rightMargin=cfg.QA_REPORT_RIGHT_MARGIN,
-            topMargin=cfg.QA_REPORT_TOP_MARGIN,
-            bottomMargin=cfg.QA_REPORT_BOTTOM_MARGIN,
-        )
+        try:
+            if data is None:
+                logger.warning("QTO PDF generation received None data; using empty list.")
+                data = []
+            elif not isinstance(data, list):
+                logger.warning("QTO PDF generation expected list data but got %s; using empty list.", type(data).__name__)
+                data = []
 
-        doc.build(elements, onFirstPage=self._draw_header, onLaterPages=self._draw_header)
-        pdf_bytes = buffer.getvalue()
-        buffer.close()
-        return pdf_bytes
+            logger.info("Starting QTO PDF generation for %d extracted elements.", len(data))
+            grouped_classes = self._collect_class_elements(data)
+            elements = []
+            self._append_concrete_section(elements, grouped_classes)
+            self._append_masonry_section(elements, grouped_classes)
+            self._append_railing_section(elements, grouped_classes)
+
+            doc = SimpleDocTemplate(
+                buffer,
+                pagesize=A4,
+                leftMargin=cfg.QA_REPORT_LEFT_MARGIN,
+                rightMargin=cfg.QA_REPORT_RIGHT_MARGIN,
+                topMargin=cfg.QA_REPORT_TOP_MARGIN,
+                bottomMargin=cfg.QA_REPORT_BOTTOM_MARGIN,
+            )
+
+            doc.build(elements, onFirstPage=self._draw_header, onLaterPages=self._draw_header)
+            pdf_bytes = buffer.getvalue()
+            logger.info("QTO PDF generation completed successfully.")
+            return pdf_bytes
+        except Exception as error:
+            logger.exception("Error generating QTO PDF report: %s", error)
+            raise
+        finally:
+            try:
+                buffer.close()
+            except Exception as close_error:
+                logger.warning("Failed to close QTO PDF buffer: %s", close_error)

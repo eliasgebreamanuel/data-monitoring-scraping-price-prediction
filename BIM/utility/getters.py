@@ -133,6 +133,75 @@ class BIMGetters:
             print(f"Error getting element geometry: {e}")
             return None
     
+    @staticmethod
+    def extract_base_quantities(element: dict, base_quantity_keys: tuple) -> dict:
+        """
+        Extract numeric base quantities from an element dict with safe float conversion.
+        Returns a dict mapping quantity keys to numeric values (default 0.0 for missing/invalid).
+        """
+        from ..utility.logger import get_logger
+        logger = get_logger(__name__)
+        
+        if not isinstance(element, dict):
+            logger.warning("Expected element as dict, got '%s'. Returning zero quantities.", type(element).__name__)
+            return {key: 0.0 for key in base_quantity_keys}
+
+        props = element.get("Properties") or {}
+        if not isinstance(props, dict):
+            logger.warning("Invalid 'Properties' type for element '%s': %s", element.get("IFC Type", "Unknown"), type(props).__name__)
+            props = {}
+
+        bq = props.get("BaseQuantities") or {}
+        if not isinstance(bq, dict):
+            logger.warning("Invalid 'BaseQuantities' type for element '%s': %s", element.get("IFC Type", "Unknown"), type(bq).__name__)
+            bq = {}
+
+        def to_float_safe(value, default: float = 0.0, key: str = "", ifc_type: str = "Unknown") -> float:
+            try:
+                if value is None:
+                    return default
+                return float(value)
+            except (TypeError, ValueError):
+                logger.warning(
+                    "Invalid base quantity value for key='%s' ifc_type='%s': %r. Using default=%s",
+                    key,
+                    ifc_type,
+                    value,
+                    default,
+                )
+                return default
+
+        ifc_type = str(element.get("IFC Type", "Unknown"))
+        return {
+            key: to_float_safe(bq.get(key, 0), default=0.0, key=key, ifc_type=ifc_type)
+            for key in base_quantity_keys
+        }
+
+    @staticmethod
+    def get_element_type_key(element: dict) -> str:
+        """
+        Extract or derive a type key from an element dict.
+        Prioritizes Pset_QuantityTakeOff Reference, falls back to IFC Type.
+        Used for grouping elements in QTO reports.
+        """
+        from ..utility.logger import get_logger
+        logger = get_logger(__name__)
+        
+        if not isinstance(element, dict):
+            logger.warning("Expected element as dict in get_element_type_key, got '%s'.", type(element).__name__)
+            return "Unknown"
+
+        props = element.get("Properties") or {}
+        if not isinstance(props, dict):
+            props = {}
+
+        qto = props.get("Pset_QuantityTakeOff")
+        if isinstance(qto, dict):
+            ref = qto.get("Reference")
+            if ref:
+                return str(ref)
+        return str(element.get("IFC Type", "Unknown"))
+    
     def get_column_properties(self):
         cols = self.IFC_MODEL.by_type('IfcColumn')
         for col in cols:
