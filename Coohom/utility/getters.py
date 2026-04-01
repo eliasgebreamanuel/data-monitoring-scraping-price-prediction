@@ -1,41 +1,199 @@
-"""Coohom API and interior asset getters."""
+"""Coohom API and interior asset getters.
+
+Uses :class:`~coohom_client.CoohomClient` (signed or bearer auth from ``.env``).
+
+Design-scoped reads use the v2 route that returns JSON API envelopes (e.g.
+``/api/saas/openapi/v2/design/{id}/basic``). Other slices (floor plan, models,
+textures) are taken from the basic payload when present; override paths via
+environment variables if your Open Platform contract lists separate endpoints.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any, Iterable, Mapping, Sequence
+
+try:
+    from ..coohom_client import CoohomClient, CoohomResponse, load_env
+except ImportError:
+    from coohom_client import CoohomClient, CoohomResponse, load_env
+
+# Optional overrides (full path with {project_id} / {task_id} placeholders).
+_PATH_FLOOR = os.environ.get("COOHOM_PATH_FLOOR_PLAN", "").strip()
+_PATH_MODELS = os.environ.get("COOHOM_PATH_MODEL_LIST", "").strip()
+_PATH_PRODUCT = os.environ.get("COOHOM_PATH_MODEL_PRODUCT", "").strip()
+_PATH_TEXTURE = os.environ.get("COOHOM_PATH_TEXTURES", "").strip()
+_PATH_RENDER = os.environ.get("COOHOM_PATH_RENDER_STATUS", "").strip()
 
 
-def get_project_detail(project_id):
-    """Retrieve overall project metadata."""
-    ...
+class CoohomGetterError(RuntimeError):
+    """Business or HTTP failure from a Coohom Open API call."""
+
+    def __init__(self, message: str, response: CoohomResponse | None = None) -> None:
+        super().__init__(message)
+        self.response = response
 
 
-def get_floor_plan_data(project_id):
-    """Access list of rooms and the layout."""
-    ...
+def _client(client: CoohomClient | None) -> CoohomClient:
+    return client if client is not None else CoohomClient()
 
 
-def get_model_list_entry_data(project_id):
-    """Retrieve all 3D models placed in the design."""
-    ...
+def _unwrap(resp: CoohomResponse) -> Any:
+    if resp.status_code != 200:
+        raise CoohomGetterError(f"HTTP {resp.status_code}", resp)
+    msg = resp.raw.get("m")
+    if isinstance(msg, str) and msg.lstrip().startswith("<!"):
+        raise CoohomGetterError(
+            "Received an HTML error page (unknown path or gateway). "
+            "Check COOHOM_PATH_* overrides in the environment.",
+            resp,
+        )
+    if not resp.is_business_success():
+        raise CoohomGetterError(str(msg or resp.raw.get("c")), resp)
+    return resp.data
 
 
-def get_model_product_information(project_id, model_ids):
-    """Retrieve SKU IDs, dimensions, and finishing parameters of elements in the design."""
-    ...
+def _basic(client: CoohomClient | None, project_id: str) -> dict[str, Any]:
+    data = _unwrap(_client(client).get_design_basic_v2(project_id))
+    return data if isinstance(data, dict) else {}
 
 
-def get_material_texture_properties(project_id):
-    """Identify surface finishes that need to be priced by the scraping ecosystem."""
-    ...
+def list_active_projects(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    List designs (projects) for the given Open Platform app user.
+
+    Uses :meth:`coohom_client.CoohomClient.list_designs` (same signing as the rest of the client).
+    Pass ``appuid`` or set ``COOHOM_APP_UID`` in the environment.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    if not uid:
+        raise CoohomGetterError(
+            "Provide appuid or set COOHOM_APP_UID in the environment.",
+            None,
+        )
+    return _unwrap(_client(client).list_designs(uid, params=extra_params))
 
 
-def get_render_task_status_result(project_id, task_id):
-    """Pull high-quality images of designed spaces for the consolidation report."""
-    ...
+def _first_key(d: Mapping[str, Any], keys: Sequence[str]) -> Any:
+    for k in keys:
+        if k in d and d[k] is not None:
+            return d[k]
+    return None
 
 
-def extract_interior_assets_list(project_id):
-    """Get the list of all interior assets."""
-    ...
+def get_project_detail(project_id: str, *, client: CoohomClient | None = None) -> dict[str, Any]:
+    """Retrieve overall project metadata (v2 design basic)."""
+    return _basic(client, project_id)
 
 
-def validate_interior_assets(assets, db_connection):
-    """Match retrieved SKUs against the PostgreSQL material catalog."""
-    ...
+def get_floor_plan_data(project_id: str, *, client: CoohomClient | None = None) -> Any:
+    """Rooms / layout: dedicated path if set, else known keys inside basic."""
+    c = _client(client)
+    if _PATH_FLOOR:
+        return _unwrap(c.get(_PATH_FLOOR.format(project_id=project_id)))
+    b = _basic(c, project_id)
+    return _first_key(b, ("levels", "rooms", "floorPlan", "floorplan", "layout")) or b
+
+
+def get_model_list_entry_data(project_id: str, *, client: CoohomClient | None = None) -> Any:
+    """Placed 3D models / commodities: optional path, else keys inside basic."""
+    c = _client(client)
+    if _PATH_MODELS:
+        return _unwrap(c.get(_PATH_MODELS.format(project_id=project_id)))
+    b = _basic(c, project_id)
+    return _first_key(
+        b,
+        ("models", "modelList", "commodities", "commodityList", "decorationList", "furnitures"),
+    ) or b
+
+
+def get_model_product_information(
+    project_id: str,
+    model_ids: Iterable[str],
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """SKU / product details for given model ids (contract-specific path or basic subset)."""
+    c = _client(client)
+    ids = [str(x) for x in model_ids if x is not None and str(x) != ""]
+    if _PATH_PRODUCT:
+        path = _PATH_PRODUCT.format(project_id=project_id)
+        return _unwrap(c.get(path, params={"modelIds": ",".join(ids)} if ids else None))
+    b = _basic(c, project_id)
+    items = _first_key(b, ("models", "modelList", "commodities", "commodityList"))
+    if not isinstance(items, list) or not ids:
+        return items or b
+    id_set = set(ids)
+    return [x for x in items if str(x.get("modelId") or x.get("id") or x.get("commodityId")) in id_set]
+
+
+def get_material_texture_properties(project_id: str, *, client: CoohomClient | None = None) -> Any:
+    """Surface / texture data: optional path, else keys inside basic."""
+    c = _client(client)
+    if _PATH_TEXTURE:
+        return _unwrap(c.get(_PATH_TEXTURE.format(project_id=project_id)))
+    b = _basic(c, project_id)
+    return _first_key(
+        b,
+        ("materials", "materialList", "textures", "textureList", "finishes", "wallpapers"),
+    ) or b
+
+
+def get_render_task_status_result(
+    project_id: str,
+    task_id: str,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """Render job status / output URL (set COOHOM_PATH_RENDER_STATUS if required)."""
+    c = _client(client)
+    if not _PATH_RENDER:
+        raise CoohomGetterError(
+            "Set COOHOM_PATH_RENDER_STATUS to your contract path, "
+            "e.g. .../v2/design/{project_id}/render/{task_id} (placeholders: "
+            "{project_id}, {task_id}).",
+            None,
+        )
+    path = _PATH_RENDER.format(project_id=project_id, task_id=task_id)
+    return _unwrap(c.get(path))
+
+
+def extract_interior_assets_list(project_id: str, *, client: CoohomClient | None = None) -> list[dict[str, Any]]:
+    """Flatten model / commodity entries into a list of dicts."""
+    raw = get_model_list_entry_data(project_id, client=client)
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        return [x for x in raw if isinstance(x, dict)]
+    if isinstance(raw, dict):
+        return [raw]
+    return []
+
+
+def validate_interior_assets(
+    assets: Sequence[Mapping[str, Any]],
+    db_connection: Any,
+) -> dict[str, Any]:
+    """Match SKUs on assets against ``public.materials`` (psycopg ``Connection``)."""
+    skus: list[str] = []
+    for a in assets:
+        sku = a.get("sku") or a.get("productSku") or a.get("product_sku")
+        if sku is not None and str(sku).strip():
+            skus.append(str(sku).strip())
+    if not skus:
+        return {"checked": [], "found": [], "missing": []}
+
+    cur = db_connection.execute(
+        "SELECT sku FROM materials WHERE sku = ANY(%s)",
+        (skus,),
+    )
+    found_rows = {row[0] for row in cur.fetchall()}
+    missing = [s for s in skus if s not in found_rows]
+    return {"checked": skus, "found": sorted(found_rows), "missing": missing}

@@ -141,6 +141,30 @@ def _urlopen_context_ok(body: bytes, status: int = 200) -> MagicMock:
 
 
 @patch("coohom_client.urllib.request.urlopen")
+def test_list_designs_merges_appuid_and_uses_design_list_path(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.list_designs("my-app-uid", params={"pageNo": "1"})
+    req = mock_urlopen.call_args[0][0]
+    assert "/api/saas/openapi/design/list" in req.full_url
+    assert "appuid=my-app-uid" in req.full_url
+    assert "pageNo=1" in req.full_url
+    assert "appkey=kid" in req.full_url
+    assert "sign=" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_get_design_basic_v2_path(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.get_design_basic_v2("des-1")
+    req = mock_urlopen.call_args[0][0]
+    assert "/api/saas/openapi/v2/design/des-1/basic" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
 def test_get_parses_success_json(mock_urlopen: MagicMock) -> None:
     mock_urlopen.return_value = _urlopen_context_ok(json.dumps({"c": "0", "d": {"ok": True}}).encode())
     client = cc.CoohomClient(_sample_key_secret_config())
