@@ -160,6 +160,14 @@ PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_floorplan_basic_
 
 Optional one storey: add `level=1` (or `-1` for basement) inside the call.
 
+### Run Coohom client unit tests
+
+From the **repository root**, `coohom_client` tests mock HTTP (no real API calls or `.env` required for signing/URL checks):
+
+```bash
+python3 -m pytest Coohom/test/test_coohom_client.py -v
+```
+
 ---
 
 ## Database (Wave 1) and CRUD modules
