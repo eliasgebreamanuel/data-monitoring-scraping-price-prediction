@@ -30,20 +30,28 @@ def skip_dotenv(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cc, "load_env", lambda: None)
 
 
-def test_sign_sorted_concat_and_secret() -> None:
+def test_sign_open_platform_sorted_concat_and_secret() -> None:
     params = {"appkey": "k", "timestamp": "1", "designid": "42"}
     secret = "sec"
     body = "appkeykdesignid42timestamp1"
     expected = hashlib.md5(f"{body}{secret}".encode()).hexdigest()
-    assert cc._sign(params, secret) == expected
+    assert cc._sign_open_platform(params, secret) == expected
 
 
-def test_sign_ignores_sign_key_empty_and_none() -> None:
+def test_sign_open_platform_ignores_sign_key_empty_and_none() -> None:
     params = {"a": "1", "sign": "x", "b": "", "c": None}
     secret = "z"
     body = "a1"
     expected = hashlib.md5(f"{body}{secret}".encode()).hexdigest()
-    assert cc._sign(params, secret) == expected
+    assert cc._sign_open_platform(params, secret) == expected
+
+
+def test_sign_i18n_concat() -> None:
+    assert cc._sign_i18n("sec", "kid", "123") == hashlib.md5(b"seckid123").hexdigest()
+
+
+def test_sign_i18n_with_appuid_concat() -> None:
+    assert cc._sign_i18n_with_appuid("sec", "kid", "uid1", "9") == hashlib.md5(b"seckiduid19").hexdigest()
 
 
 def test_coohom_response_business_success() -> None:
@@ -68,6 +76,7 @@ def test_get_coohom_config_key_secret(skip_dotenv: None, monkeypatch: pytest.Mon
     assert cfg.api_secret == "my-secret"
     assert cfg.access_token is None
     assert cfg.uses_bearer is False
+    assert cfg.sign_method == "open_platform"
 
 
 def test_get_coohom_config_custom_base(skip_dotenv: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,6 +90,7 @@ def test_get_coohom_config_custom_base(skip_dotenv: None, monkeypatch: pytest.Mo
     assert cfg.api_secret == ""
     assert cfg.access_token == "tok"
     assert cfg.uses_bearer is True
+    assert cfg.sign_method == "open_platform"
 
 
 def test_get_coohom_config_missing_key_raises(skip_dotenv: None, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -97,6 +107,7 @@ def _sample_key_secret_config() -> cc.CoohomConfig:
         api_key="kid",
         api_secret="sec",
         access_token=None,
+        sign_method="open_platform",
     )
 
 
@@ -107,7 +118,7 @@ def test_merge_params_adds_auth_and_signing(skip_dotenv: None) -> None:
     assert merged["appkey"] == "kid"
     assert merged["designid"] == "42"
     assert merged["timestamp"] == "1000500"
-    assert merged["sign"] == cc._sign(
+    assert merged["sign"] == cc._sign_open_platform(
         {"appkey": "kid", "designid": "42", "timestamp": "1000500"},
         "sec",
     )
@@ -125,6 +136,7 @@ def test_merge_params_bearer_no_auth_fields() -> None:
         api_key="",
         api_secret="",
         access_token="t0k",
+        sign_method="open_platform",
     )
     client = cc.CoohomClient(cfg)
     assert client._merge_params({"x": "1"}) == {"x": "1"}
@@ -141,15 +153,16 @@ def _urlopen_context_ok(body: bytes, status: int = 200) -> MagicMock:
 
 
 @patch("coohom_client.urllib.request.urlopen")
-def test_list_designs_merges_appuid_and_uses_design_list_path(mock_urlopen: MagicMock) -> None:
+def test_list_designs_merges_appuid_and_uses_v2_design_list_path(mock_urlopen: MagicMock) -> None:
     mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
     client = cc.CoohomClient(_sample_key_secret_config())
     with patch("coohom_client.time.time", return_value=0.0):
-        client.list_designs("my-app-uid", params={"pageNo": "1"})
+        client.list_designs("my-app-uid", params={"start": "0", "num": "10"})
     req = mock_urlopen.call_args[0][0]
-    assert "/api/saas/openapi/design/list" in req.full_url
+    assert "/api/saas/openapi/v2/design/list" in req.full_url
     assert "appuid=my-app-uid" in req.full_url
-    assert "pageNo=1" in req.full_url
+    assert "start=0" in req.full_url
+    assert "num=10" in req.full_url
     assert "appkey=kid" in req.full_url
     assert "sign=" in req.full_url
 
@@ -200,6 +213,7 @@ def test_bearer_sets_authorization_header(mock_urlopen: MagicMock) -> None:
         api_key="",
         api_secret="",
         access_token="secret-token",
+        sign_method="open_platform",
     )
     client = cc.CoohomClient(cfg)
     client.get("/path")
@@ -245,3 +259,75 @@ def test_request_prefixes_path_without_leading_slash(skip_dotenv: None) -> None:
         client.get("rel")
     req = mock_urlopen.call_args[0][0]
     assert req.full_url.startswith("https://example.test/rel?")
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_list_global_design_projects_uses_api_coohom_and_appuid_in_url(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.list_global_design_projects("reg-user", params={"start": 0, "num": 5})
+    req = mock_urlopen.call_args[0][0]
+    assert req.full_url.startswith("https://api.coohom.com/global/design/list?")
+    assert "appuid=reg-user" in req.full_url
+    assert "start=0" in req.full_url
+    assert "num=5" in req.full_url
+    assert "appkey=kid" in req.full_url
+    assert "sign=" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_get_team_project_tags_includes_appuid_when_given(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.get_team_project_tags("u-1")
+    req = mock_urlopen.call_args[0][0]
+    assert "global/i18n-design/team-projects/tags" in req.full_url
+    assert "appuid=u-1" in req.full_url
+    assert "appkey=kid" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_get_team_project_tags_omits_appuid_when_none(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.get_team_project_tags(None)
+    req = mock_urlopen.call_args[0][0]
+    assert "global/i18n-design/team-projects/tags" in req.full_url
+    assert "appuid=" not in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_get_global_design_basic_no_appuid_in_query(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.get_global_design_basic("plan-xyz")
+    req = mock_urlopen.call_args[0][0]
+    assert "/global/design/plan-xyz/basic" in req.full_url
+    assert "api.coohom.com" in req.full_url
+    assert "appuid=" not in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_get_global_floorplan_basic_path(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.get_global_floorplan_basic("p-99")
+    req = mock_urlopen.call_args[0][0]
+    assert "https://api.coohom.com/global/floorplan/p-99/basic" in req.full_url.replace("%2F", "/")
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_get_floorplan_basic_v2_uses_openapi_kujiale_and_level(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.get_floorplan_basic_v2("p-2", level=1)
+    req = mock_urlopen.call_args[0][0]
+    assert req.full_url.startswith("https://openapi.kujiale.com/v2/floorplan/p-2/basic/v2?")
+    assert "level=1" in req.full_url
+    assert "appkey=kid" in req.full_url
