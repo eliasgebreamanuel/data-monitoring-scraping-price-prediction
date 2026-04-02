@@ -1,93 +1,121 @@
 """IFC element and file getters for stability checks, naming, and QTO."""
+import json
+from decimal import Decimal
 import ifcopenshell
 import ifcopenshell.util.element
 
 from ..config import Config
+from ..utility.logger import get_logger
+
+
+logger = get_logger(__name__)
 
 class BIMGetters:
 
     def __init__(self,model):
         self.IFC_MODEL = model
 
+    def _find_element_by_id(self, element_id):
+        """Return the cached element metadata for an element ID or None when not found."""
+        try:
+            if element_id is None:
+                logger.warning("Requested element lookup with empty element_id.")
+                return None
+
+            elements = self.list_elements_and_print_names()
+            if not isinstance(elements, list):
+                logger.warning(
+                    "Element lookup failed for element_id=%s because the element collection was %s.",
+                    element_id,
+                    type(elements).__name__,
+                )
+                return None
+
+            for element in elements:
+                if isinstance(element, dict) and element.get('Element ID') == element_id:
+                    return element
+            return None
+        except Exception:
+            logger.exception("Error locating element metadata for element_id=%s", element_id)
+            return None
+
     def get_global_id(self,element_id):
         """Return the GlobalId. Used for stability checks and linking quantities to source elements."""
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['GlobalId']
+            element = self._find_element_by_id(element_id)
+            if element:
+                return element.get('GlobalId')
             return None
-        except Exception as e:
-            print(f"Error getting global id: {e}")
+        except Exception:
+            logger.exception("Error getting global id for element_id=%s", element_id)
             return None
 
     def get_element_name(self,element_id):
         """Retrieve the Name attribute. Used to validate [Phase][Discipline][Type]_[Number] naming."""
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['Name']
+            element = self._find_element_by_id(element_id)
+            if element:
+                return element.get('Name')
             return None
-        except Exception as e:
-            print(f"Error getting element name: {e}")
+        except Exception:
+            logger.exception("Error getting element name for element_id=%s", element_id)
             return None
 
     def get_ifc_class(self,element_id):
         """Return the IFC class (e.g., IfcWall). Essential for Supported IFC Class check in QTO checklist."""
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['IFC Type']
+            element = self._find_element_by_id(element_id)
+            if element:
+                return element.get('IFC Type')
             return None
-        except Exception as e:
-            print(f"Error getting IFC class: {e}")
+        except Exception:
+            logger.exception("Error getting IFC class for element_id=%s", element_id)
             return None
 
 
     def get_author_metadata(self):
         """Extract global author/user metadata for the model (not element-by-element)."""
         try:
-            return ifc_model.header.file_name.author
-        except Exception as e:
-            print(f"Error getting global author metadata: {e}")
+            if self.IFC_MODEL is None:
+                logger.warning("Cannot read author metadata because IFC model is not loaded.")
+                return None
+            return self.IFC_MODEL.header.file_name.author
+        except Exception:
+            logger.exception("Error getting global author metadata")
             return None
 
 
     def get_project_units(self,element_id):
         """Access IfcUnitAssignment. Blocker getter; inconsistent units break all subsequent QTO logic."""
-        # Question to Jo
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['Project Units']
+            element = self._find_element_by_id(element_id)
+            if element:
+                return element.get('Project Units')
             return None
-        except Exception as e:
-            print(f"Error getting project units: {e}")
+        except Exception:
+            logger.exception("Error getting project units for element_id=%s", element_id)
             return None
 
 
     def get_raw_geometry(self,element_id):
         """Retrieve the Representation of the element. Null triggers 'Geometry available' failure."""
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['Properties']['BaseQuantities']
+            element = self._find_element_by_id(element_id)
+            if element:
+                return (element.get('Properties') or {}).get('BaseQuantities')
             return None
-        except Exception as e:
-            print(f"Error getting raw geometry: {e}")
+        except Exception:
+            logger.exception("Error getting raw geometry for element_id=%s", element_id)
             return None
 
 
     def get_dimensions(self,element_id):
         """Wrapper that extracts Length, Area, or Volume based on element type."""
         try:
-            pass
-        except Exception as e:
-            print(f"Error getting dimensions: {e}")
+            logger.warning("get_dimensions is not implemented yet for element_id=%s", element_id)
+            return None
+        except Exception:
+            logger.exception("Error getting dimensions for element_id=%s", element_id)
             return None
 
 
@@ -96,13 +124,35 @@ class BIMGetters:
     def get_property_set_value(self,element, pset_name, prop_name):
         """Generic getter for metadata required for pricing (e.g., material strength, fire rating)."""
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['Property Set Value']
-            return None
-        except Exception as e:
-            print(f"Error getting property set value: {e}")
+            if element is None:
+                logger.warning("Cannot read property set value for empty element, pset='%s', prop='%s'.", pset_name, prop_name)
+                return None
+
+            if isinstance(element, dict):
+                psets = element.get('Properties') or {}
+            else:
+                psets = ifcopenshell.util.element.get_psets(element)
+
+            if not isinstance(psets, dict):
+                logger.warning(
+                    "Invalid property set container for pset='%s', prop='%s': %s",
+                    pset_name,
+                    prop_name,
+                    type(psets).__name__,
+                )
+                return None
+
+            pset = psets.get(pset_name)
+            if not isinstance(pset, dict):
+                return None
+
+            return pset.get(prop_name)
+        except Exception:
+            logger.exception(
+                "Error getting property set value for pset='%s', prop='%s'",
+                pset_name,
+                prop_name,
+            )
             return None
 
 
@@ -110,27 +160,66 @@ class BIMGetters:
         # [{'GlobalId': '0IWXd7w1nAwfqbehHhisTb', 'Name': 'Column Architectural-Rectangular (M):AR_RC_Column_600x400:671137', 'IFC Type': 'IfcColumn', 'Element ID': 2100, 'Tag': '671137', 'Properties': {'Pset_ColumnCommon': {'IsExternal': False, 'id': 2110, 'Reference': 'AR_RC_Column_600x400', 'Slope': 0.0}, 'BaseQuantities': {'Length': 305.0000000000309, 'CrossSectionArea': 0.12625000000000045, 'OuterSurfaceArea': 4.605500000000464, 'GrossVolume': 0.38506250000004044, 'NetVolume': 0.3850625000000401, 'id': 2106}, 'Pset_QuantityTakeOff': {'Reference': 'AR_RC_Column_600x400', 'id': 2111}, 'Pset_ReinforcementBarPitchOfColumn': {'Reference': 'AR_RC_Column_600x400', 'id': 2113}}}]
         try:
             storeys = self.get_ifc_storeys()
+            if not storeys:
+                logger.warning("No IFC storeys found while listing elements.")
+                return None
             elements = []
             for storey in storeys:
                 elements_in_storey = self.get_elements_assigned_to_ifc_storey(storey.id())
                 elements.extend(elements_in_storey)
 
             return elements
-        except Exception as e:
-            print(f"Error listing elements and print names: {e}")
+        except Exception:
+            logger.exception("Error listing elements and printing names")
             return None
+
+    def get_elements_with_properties(self):
+        """
+        Compatibility wrapper for older/newer code paths.
+
+        Returns the same data structure as `list_elements_and_print_names()`, i.e. a list of
+        dicts containing element metadata and `Properties` (including `BaseQuantities`).
+        """
+        return self.list_elements_and_print_names()
+
+    @staticmethod
+    def _json_default(value):
+        """
+        Best-effort conversion to something `json.dump` can serialize.
+        """
+        if isinstance(value, Decimal):
+            return float(value)
+        if isinstance(value, set):
+            return sorted(list(value))
+        # ifcopenshell entities (and other complex objects) -> string fallback
+        try:
+            return str(value)
+        except Exception:
+            return repr(value)
+
+    def export_elements_with_properties_to_json(self, output_json_path: str):
+        """
+        Export `get_elements_with_properties()` to a .json file.
+        """
+        elements = self.get_elements_with_properties()
+        if elements is None:
+            raise RuntimeError("No elements returned; cannot export JSON.")
+
+        with open(output_json_path, "w", encoding="utf-8") as f:
+            json.dump(elements, f, default=self._json_default, ensure_ascii=False, indent=2)
+
+        return output_json_path
 
 
     def get_element_geometry(self,element_id):
         """Retrieve the Representation of the element. Null triggers 'Geometry available' failure."""
         try:
-            elements = self.list_elements_and_print_names()
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return element['Properties']['BaseQuantities']
+            element = self._find_element_by_id(element_id)
+            if element:
+                return (element.get('Properties') or {}).get('BaseQuantities')
             return None
-        except Exception as e:
-            print(f"Error getting element geometry: {e}")
+        except Exception:
+            logger.exception("Error getting element geometry for element_id=%s", element_id)
             return None
     
     @staticmethod
@@ -203,18 +292,26 @@ class BIMGetters:
         return str(element.get("IFC Type", "Unknown"))
     
     def get_column_properties(self):
-        cols = self.IFC_MODEL.by_type('IfcColumn')
-        for col in cols:
-            psets = ifcopenshell.util.element.get_psets(col)
-            break
-        return psets
+        try:
+            cols = self.IFC_MODEL.by_type('IfcColumn') if self.IFC_MODEL else []
+            for col in cols:
+                return ifcopenshell.util.element.get_psets(col)
+            logger.warning("No IfcColumn elements found when requesting column properties.")
+            return {}
+        except Exception:
+            logger.exception("Error getting column properties")
+            return {}
     
     def get_wall_properties(self):
-        walls = self.IFC_MODEL.by_type('IfcWall')
-        for wall in walls:
-            psets = ifcopenshell.util.element.get_psets(wall)
-            break
-        return psets
+        try:
+            walls = self.IFC_MODEL.by_type('IfcWall') if self.IFC_MODEL else []
+            for wall in walls:
+                return ifcopenshell.util.element.get_psets(wall)
+            logger.warning("No IfcWall elements found when requesting wall properties.")
+            return {}
+        except Exception:
+            logger.exception("Error getting wall properties")
+            return {}
 
     def get_model_length_unit(self):
         return ifcopenshell.util.unit.get_project_unit(self.IFC_MODEL, "LENGTHUNIT")
@@ -227,54 +324,68 @@ class BIMGetters:
         return ifcopenshell.util.unit.get_project_unit(self.IFC_MODEL, "VOLUMEUNIT")
 
     def get_geometry_engine(self):
-        settings = ifcopenshell.geom.settings()
-        # settings.set(settings.USE_PYTHON_OPENCASCADE, True)
-        return settings
+        try:
+            settings = ifcopenshell.geom.settings()
+            # settings.set(settings.USE_PYTHON_OPENCASCADE, True)
+            return settings
+        except Exception:
+            logger.exception("Error creating IFC geometry engine settings")
+            return None
 
     def is_element_assigned_to_ifc_storey(self,element_id):
-        storeys = self.get_ifc_storeys()
-        for storey in storeys:
-            elements = self.get_elements_assigned_to_ifc_storey(storey.id())
-            for element in elements:
-                if element['Element ID'] == element_id:
-                    return True
-        return False
+        try:
+            storeys = self.get_ifc_storeys() or []
+            for storey in storeys:
+                elements = self.get_elements_assigned_to_ifc_storey(storey.id()) or []
+                for element in elements:
+                    if isinstance(element, dict) and element.get('Element ID') == element_id:
+                        return True
+            return False
+        except Exception:
+            logger.exception("Error checking storey assignment for element_id=%s", element_id)
+            return False
 
     def get_ifc_storeys(self):
-        storeys = self.IFC_MODEL.by_type('IfcBuildingStorey')
-        return storeys
+        try:
+            if self.IFC_MODEL is None:
+                logger.warning("Cannot load IFC storeys because IFC model is not available.")
+                return None
+            return self.IFC_MODEL.by_type('IfcBuildingStorey')
+        except Exception:
+            logger.exception("Error getting IFC storeys")
+            return None
 
     def get_elements_assigned_to_ifc_storey(self,storey_id):
-        master_elements = []
-        storey = self.IFC_MODEL.by_id(storey_id)
+        try:
+            master_elements = []
+            if self.IFC_MODEL is None:
+                logger.warning("Cannot list elements for storey_id=%s because IFC model is not available.", storey_id)
+                return master_elements
 
-        if storey is not None and hasattr(storey, "IsDecomposedBy"):
-            # For each decomposition, check if it is a IfcRelContainedInSpatialStructure
-            for rel in getattr(storey, "ContainsElements", []):
-                if rel.is_a("IfcRelContainedInSpatialStructure"):
-                    for element in rel.RelatedElements:
-                        # Disect the element properties as in list_and_print_elements()
-                        element_detail = {}
-                        element_detail["GlobalId"] = element.GlobalId
-                        element_detail["Name"] = element.Name
-                        element_detail["IFC Type"] = element.is_a()
-                        element_detail["Element ID"] = element.id()
-                        # element_detail["Tag"] = element.Tag
-                        element_detail["Properties"] = ifcopenshell.util.element.get_psets(element)
-                        
-                        element_detail["Storey"] = storey.Name
-                        element_detail["Storey ID"] = storey_id
-                        master_elements.append(element_detail)
+            storey = self.IFC_MODEL.by_id(storey_id)
 
-                        # base quantities
-                        base_qtos = ifcopenshell.util.element.get_psets(element).get("BaseQuantities", {})
-                        # Extract specific dimensions (using IFC naming conventions)
-                        width  = base_qtos.get("Width")  # This is your 'Depth'/Thickness
-                        length = base_qtos.get("Length")
-                        depth = base_qtos.get("Depth")
+            if storey is not None and hasattr(storey, "IsDecomposedBy"):
+                # For each decomposition, check if it is a IfcRelContainedInSpatialStructure
+                for rel in getattr(storey, "ContainsElements", []):
+                    if rel.is_a("IfcRelContainedInSpatialStructure"):
+                        for element in rel.RelatedElements:
+                            # Disect the element properties as in list_and_print_elements()
+                            element_detail = {}
+                            element_detail["GlobalId"] = element.GlobalId
+                            element_detail["Name"] = element.Name
+                            element_detail["IFC Type"] = element.is_a()
+                            element_detail["Element ID"] = element.id()
+                            # element_detail["Tag"] = element.Tag
+                            element_detail["Properties"] = ifcopenshell.util.element.get_psets(element)
+                            
+                            element_detail["Storey"] = storey.Name
+                            element_detail["Storey ID"] = storey_id
+                            master_elements.append(element_detail)
 
-
-        return master_elements
+            return master_elements
+        except Exception:
+            logger.exception("Error getting elements assigned to IFC storey %s", storey_id)
+            return []
 
     def get_element_by_base_quantity(self, base_quantity, value=None):
         """
@@ -283,30 +394,44 @@ class BIMGetters:
         Returns the element dict if found, else None.
         """
         try:
-            elements = self.list_elements_and_print_names()
+            elements = self.list_elements_and_print_names() or []
             for element in elements:
+                if not isinstance(element, dict):
+                    continue
                 base_qtos = element.get('Properties', {}).get('BaseQuantities', {})
-                print(f"base_qtos: {base_qtos}")
+                if not isinstance(base_qtos, dict):
+                    continue
                 # Only check if the quantity key exists and, if 'value' is given, matches
                 if base_quantity in base_qtos and base_qtos[base_quantity] is not None:
                     if value is None or base_qtos[base_quantity] == value:
                         return element
             return None
-        except Exception as e:
-            print(f"Error getting base element by quantity: {e}")
+        except Exception:
+            logger.exception("Error getting element by base quantity '%s'", base_quantity)
             return None
 
     def get_element_by_global_id(self,global_id):
-        elements = self.list_elements_and_print_names()
-        for element in elements:
-            if element['GlobalId'] == global_id:
-                return element
-        return None
+        try:
+            elements = self.list_elements_and_print_names() or []
+            for element in elements:
+                if isinstance(element, dict) and element.get('GlobalId') == global_id:
+                    return element
+            return None
+        except Exception:
+            logger.exception("Error getting element by global_id=%s", global_id)
+            return None
 
     
     @staticmethod
     def load_ifc_model(model_path=''):
         """Load the IFC model from the path specified in Config."""
-        if model_path:
-            return ifcopenshell.open(model_path)
-        return ifcopenshell.open(Config.IFC_FILE_PATH)
+        path_to_open = model_path or Config.IFC_FILE_PATH
+        try:
+            if not path_to_open:
+                logger.error("No IFC file path configured for load_ifc_model().")
+                raise ValueError("No IFC file path configured.")
+
+            return ifcopenshell.open(path_to_open)
+        except Exception:
+            logger.exception("Failed to load IFC model from path '%s'", path_to_open)
+            raise

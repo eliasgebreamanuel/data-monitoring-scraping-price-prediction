@@ -184,6 +184,101 @@ class Config:
     )
 
     QTO_NUMBER_DECIMALS = 2
+
+    # BOQ report configuration
+    BOQ_ROUTE_PREFIX = "/bim/boq"
+    BOQ_ROUTE_TAG = "BOQ"
+    BOQ_REPORT_ENDPOINT = "/report"
+    BOQ_REPORT_ROUTE_PATH = "/bim/boq/report"
+
+    BOQ_EMPTY_TEMP_PATH = ""
+    BOQ_MISSING_FILENAME_LABEL = "<missing>"
+    BOQ_UPLOAD_FILE_EXTENSION = ".ifc"
+    BOQ_PDF_MEDIA_TYPE = "application/pdf"
+    BOQ_PDF_CONTENT_DISPOSITION = 'attachment; filename="boq_report.pdf"'
+    BOQ_REPORT_FILENAME = "boq_report.pdf"
+    BOQ_STATUS_BAD_REQUEST = 400
+    BOQ_STATUS_INTERNAL_ERROR = 500
+
+    BOQ_REQUEST_HEADER_PROJECT_KEYS = ("x-project-name", "project-name", "x-project", "project")
+    BOQ_REQUEST_HEADER_VERSION_KEYS = ("x-version", "version")
+    BOQ_REQUEST_HEADER_PHASE_KEYS = ("x-phase", "phase")
+
+    BOQ_FILENAME_SEPARATOR = "_"
+    BOQ_VERSION_PREFIX = "v"
+    BOQ_VERSION_DECIMAL_SEPARATOR = "."
+    BOQ_CONTEXT_PROJECT_KEY = "project"
+    BOQ_CONTEXT_VERSION_KEY = "version"
+    BOQ_CONTEXT_PHASE_KEY = "phase"
+
+    BOQ_LOG_INFO_REQUEST_RECEIVED = "Received BOQ report request at route=%s filename=%s"
+    BOQ_LOG_ERROR_EMPTY_UPLOAD = "Empty upload received at route=%s"
+    BOQ_LOG_ERROR_UNSUPPORTED_EXTENSION = "Unsupported file extension '%s' at route=%s"
+    BOQ_LOG_ERROR_PARSE_IFC = "Failed to parse IFC at route=%s: %s"
+    BOQ_LOG_ERROR_NO_ELEMENTS = "No elements returned for IFC upload at route=%s"
+    BOQ_LOG_ERROR_GENERATE_REPORT = "BOQ report generation error at route=%s: %s"
+    BOQ_LOG_ERROR_EMPTY_REPORT = "Generated empty BOQ report at route=%s"
+    BOQ_LOG_ERROR_UNEXPECTED = "Unexpected BOQ error at route=%s: %s"
+    BOQ_LOG_WARNING_CLEANUP = "Failed to remove temporary IFC file '%s': %s"
+    BOQ_INVALID_UPLOAD_DETAIL = "File must not be empty."
+    BOQ_UNSUPPORTED_EXTENSION_DETAIL = "Only .ifc files are supported."
+    BOQ_INVALID_IFC_DETAIL_TEMPLATE = "Invalid IFC file: {error}"
+    BOQ_NO_ELEMENTS_DETAIL = "Failed to extract elements from IFC model."
+    BOQ_GENERATE_REPORT_DETAIL_TEMPLATE = "Failed to generate BOQ report: {error}"
+    BOQ_EMPTY_REPORT_DETAIL = "Generated BOQ report is empty."
+    BOQ_UNEXPECTED_ERROR_DETAIL_TEMPLATE = "Unexpected error while generating BOQ report: {error}"
+
+    BOQ_LOG_WARNING_FONT_REGISTRATION = "BOQ font registration failed, using fallback: %s"
+    BOQ_LOG_WARNING_LOGO_DRAW = "Failed to draw BOQ logo: %s"
+    BOQ_LOG_WARNING_INVALID_DATA = "BOQ report received invalid data type '%s'; falling back to an empty list."
+    BOQ_LOG_INFO_BUILD_START = "Building BOQ PDF report for %s elements."
+    BOQ_LOG_INFO_BUILD_COMPLETE = "BOQ PDF report generation completed successfully."
+    BOQ_LOG_ERROR_GENERATION = "Error generating BOQ PDF report: %s"
+    BOQ_LOG_WARNING_BUFFER_CLOSE = "Failed to close BOQ PDF buffer: %s"
+
+    BOQ_HEADER_TITLE_TEXT = "Bill of Quantities Report"
+    BOQ_HEADER_STROKE_WIDTH = 0
+    BOQ_HEADER_FILL = 1
+    BOQ_LOGO_PRESERVE_ASPECT_RATIO = True
+    BOQ_LOGO_MASK = "auto"
+
+    BOQ_REPORT_BODY_FONT_NAME = "Helvetica"
+    BOQ_DESCRIPTION_KEY = "Description"
+    BOQ_DESCRIPTION_OLD_SEPARATOR = "_"
+    BOQ_DESCRIPTION_NEW_SEPARATOR = " "
+
+    BOQ_SECTION_CONCRETE_TITLE = "1. Concrete Work"
+    BOQ_SECTION_COLUMN_TITLE = "1.1 Column"
+    BOQ_SECTION_COLUMN_CODE = "1.11"
+    BOQ_SECTION_COLUMN_UNIT = "m3"
+    BOQ_SECTION_COLUMN_DESC_DEFAULT = "Column concrete work"
+
+    BOQ_SECTION_SLAB_TITLE = "1.2 Slab"
+    BOQ_SECTION_SLAB_CODE = "1.21"
+    BOQ_SECTION_SLAB_UNIT = "m3"
+    BOQ_SECTION_SLAB_DESC_DEFAULT = "Slab concrete work"
+
+    BOQ_SECTION_MASONRY_TITLE = "2. Masonary works"
+    BOQ_SECTION_MASONRY_EXTERNAL_CODE = "2.10"
+    BOQ_SECTION_MASONRY_INTERNAL_CODE = "2.20"
+    BOQ_SECTION_MASONRY_UNIT = "m2"
+    BOQ_SECTION_MASONRY_EXTERNAL_DESC_DEFAULT = "External masonry work"
+    BOQ_SECTION_MASONRY_INTERNAL_DESC_DEFAULT = "Internal masonry work"
+
+    BOQ_SECTION_RAILING_TITLE = "3. Railing works"
+    BOQ_SECTION_RAILING_CODE = "3.11"
+    BOQ_SECTION_RAILING_UNIT = "m"
+    BOQ_SECTION_RAILING_DESC_DEFAULT = "Railing work"
+
+    BOQ_SUMMARY_TITLE = "Total carried to Summary"
+    BOQ_TABLE_HEADERS = ("Item No", "Description", "Unit", "QTY", "Rate", "Amount")
+    BOQ_TABLE_COL_WIDTHS = (50, 300, 55, 50, 50, 50)
+    BOQ_TABLE_REPEAT_ROWS = 1
+    BOQ_TABLE_BODY_FONT_NAME = "Helvetica"
+    BOQ_TABLE_BODY_ALIGN = "CENTER"
+    BOQ_TABLE_HEADER_ALIGN = "CENTER"
+    BOQ_SECTION_TITLE_MAJOR_REGEX = r"^\d+\.\s"
+    BOQ_SECTION_TITLE_MINOR_REGEX = r"^\d+\.\d+\s"
     
 
     # QA report configuration
