@@ -91,7 +91,7 @@ From **`Scraper/`**:
 
 ## Coohom (global API client)
 
-Python helpers live under **`Coohom/`** (`coohom_client.py`, `utility/getters.py`). They call **`https://api.coohom.com`** for team tags, project list, global design basic, IFC import, and enterprise register, using the same signing rules as the official Postman flow.
+Python helpers live under **`Coohom/`** (`coohom_client.py`, `utility/getters.py`). They call **`https://api.coohom.com`** for team tags, project list, global design basic, **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; and **`https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey), using the same i18n signing where applicable.
 
 ### Configuration
 
@@ -145,6 +145,20 @@ PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_team_project_tag
 ```bash
 PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_global_project_basic; import json; print(json.dumps(get_global_project_basic('YOUR_PLAN_ID'), indent=2, default=str))"
 ```
+
+**Floor plan basic** (`GET /global/floorplan/{planId}/basic` — [Open Platform doc](https://open.coohom.com/pub/saas/open-platform/doc-detail?app_id=1&node_id=339&node_type=0&doc_tab=doc)):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_global_floorplan_basic; import json; print(json.dumps(get_global_floorplan_basic('YOUR_PLAN_ID'), indent=2, default=str))"
+```
+
+**Floor plan basic v2** (multi-storey on `openapi.kujiale.com` — [doc](https://open.coohom.com/pub/saas/open-platform/doc-detail?app_id=1&node_id=149&node_type=1&doc_tab=doc)):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_floorplan_basic_v2; import json; print(json.dumps(get_floorplan_basic_v2('YOUR_PLAN_ID'), indent=2, default=str))"
+```
+
+Optional one storey: add `level=1` (or `-1` for basement) inside the call.
 
 ---
 

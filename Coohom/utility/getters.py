@@ -143,6 +143,46 @@ def get_global_project_basic(
     return _unwrap(_client(client).get_global_design_basic(design_id, appuid=uid, use_v2=use_v2))
 
 
+def get_global_floorplan_basic(
+    plan_id: str,
+    *,
+    appuid: str | None = None,
+    use_env_appuid: bool = False,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    GET ``/global/floorplan/{planId}/basic`` — floor plan basic info (Coohom Open Platform doc).
+
+    Same optional ``appuid`` behavior as :func:`get_global_project_basic`.
+    """
+    uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
+    if uid is None and use_env_appuid:
+        load_env()
+        uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    return _unwrap(_client(client).get_global_floorplan_basic(plan_id, appuid=uid))
+
+
+def get_floorplan_basic_v2(
+    plan_id: str,
+    *,
+    level: int | None = None,
+    appuid: str | None = None,
+    use_env_appuid: bool = False,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    GET ``https://openapi.kujiale.com/v2/floorplan/{planId}/basic/v2`` — multi-storey basic info.
+
+    Optional ``level`` filters one storey; omit for ``levels`` + ``levelInfos`` for all.
+    See Coohom Open Platform [Get floor plan basic info V2](https://open.coohom.com/pub/saas/open-platform/doc-detail?app_id=1&node_id=149&node_type=1&doc_tab=doc).
+    """
+    uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
+    if uid is None and use_env_appuid:
+        load_env()
+        uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    return _unwrap(_client(client).get_floorplan_basic_v2(plan_id, level=level, appuid=uid))
+
+
 def start_ifc_import(
     ifc_url: str,
     appuid: str | None = None,

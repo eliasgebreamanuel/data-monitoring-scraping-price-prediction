@@ -46,6 +46,16 @@ def _global_i18n_api_base() -> str:
     return (raw or _DEFAULT_I18N_API_BASE).rstrip("/")
 
 
+# Kujiale Open API host for multi-storey floor plan basic v2 (not api.coohom.com).
+_DEFAULT_OPENAPI_KUJIALE_BASE = "https://openapi.kujiale.com"
+
+
+def _openapi_kujiale_base() -> str:
+    load_env()
+    raw = os.environ.get("COOHOM_OPENAPI_KUJIALE_BASE", "").strip()
+    return (raw or _DEFAULT_OPENAPI_KUJIALE_BASE).rstrip("/")
+
+
 _DEFAULT_SAAS_OPENAPI_BASE = "https://www.coohom.com"
 
 
@@ -446,6 +456,56 @@ class CoohomClient:
             path,
             params=params,
             api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def get_global_floorplan_basic(
+        self,
+        plan_id: str,
+        *,
+        appuid: str | None = None,
+    ) -> CoohomResponse:
+        """
+        GET ``/global/floorplan/{planId}/basic`` on ``api.coohom.com`` (Open Platform floor plan basic).
+
+        Same signing as :meth:`get_global_design_basic` — ``i18n`` (``secret+appkey+timestamp``).
+        Optional ``appuid`` query only if your contract requires it.
+        """
+        safe = urllib.parse.quote(str(plan_id).strip(), safe="")
+        path = f"/global/floorplan/{safe}/basic"
+        params: dict[str, str] | None = {"appuid": appuid.strip()} if appuid and str(appuid).strip() else None
+        return self.get(
+            path,
+            params=params,
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def get_floorplan_basic_v2(
+        self,
+        plan_id: str,
+        *,
+        level: int | None = None,
+        appuid: str | None = None,
+    ) -> CoohomResponse:
+        """
+        GET ``/v2/floorplan/{planId}/basic/v2`` on ``openapi.kujiale.com`` (multi-storey / duplex).
+
+        Optional query ``level`` (-1 basement, 1 first floor, …); omit for all storeys.
+        Uses ``i18n`` signing with the same ``COOHOM_API_KEY`` / ``COOHOM_API_SECRET`` as Coohom global APIs.
+        Override host with ``COOHOM_OPENAPI_KUJIALE_BASE``.
+        """
+        safe = urllib.parse.quote(str(plan_id).strip(), safe="")
+        path = f"/v2/floorplan/{safe}/basic/v2"
+        params: dict[str, Any] = {}
+        if level is not None:
+            params["level"] = level
+        if appuid and str(appuid).strip():
+            params["appuid"] = appuid.strip()
+        return self.get(
+            path,
+            params=params if params else None,
+            api_base=_openapi_kujiale_base(),
             sign_style="i18n",
         )
 
