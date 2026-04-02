@@ -89,6 +89,65 @@ From **`Scraper/`**:
 
 ---
 
+## Coohom (global API client)
+
+Python helpers live under **`Coohom/`** (`coohom_client.py`, `utility/getters.py`). They call **`https://api.coohom.com`** for team tags, project list, global design basic, IFC import, and enterprise register, using the same signing rules as the official Postman flow.
+
+### Configuration
+
+1. Copy **`Coohom/.env.example`** to **`Coohom/.env`** (same folder as `coohom_client.py`). Do not commit `.env`.
+
+2. Set at least **`COOHOM_API_KEY`**, **`COOHOM_API_SECRET`**, and **`COOHOM_APP_UID`**.
+
+3. **`GET /global/design/list`** (project list) only works for an **`appuid` that is registered** via Coohom enterprise registration. If you see `user not registered`, either register that user (`enterprise_register` / Postman **Register API**) or call the list with a registered id, e.g. `list_user_design_projects(appuid='abz_ils')`, or set **`COOHOM_APP_UID`** to that registered id.
+
+4. Optional: **`COOHOM_IFC_APPUID`** if IFC import uses a different registered user than **`COOHOM_APP_UID`**.
+
+5. Importable Postman collection (env-based scripts, no secrets in the file): **`Coohom/postman/Coohom.postman_collection.json`**.
+
+### How to run (repository root)
+
+Always run from **`ils_ai_re`** (the directory that contains **`Coohom/`**, `BIM/`, `requirements.txt`, etc.) so the `Coohom` package resolves:
+
+```bash
+cd /path/to/ils_ai_re
+```
+
+Use **`PYTHONPATH=.`** (or an activated venv with the project root on `PYTHONPATH`):
+
+```bash
+export PYTHONPATH=.
+# or prefix each command: PYTHONPATH=. python3 ...
+```
+
+### Example one-liners
+
+**List projects** for a registered user (response includes `result`, `count`, `totalCount`):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_projects; import json; print(json.dumps(list_user_design_projects(appuid='YOUR_REGISTERED_APPUID'), indent=2, default=str))"
+```
+
+If **`COOHOM_APP_UID`** in `.env` is already registered, you can omit `appuid=`:
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_projects; import json; print(json.dumps(list_user_design_projects(), indent=2, default=str))"
+```
+
+**Team project tags** (folders):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_team_project_tags; import json; print(json.dumps(get_team_project_tags(), indent=2, default=str))"
+```
+
+**Global design / plan basic** (no `appuid` query by default, matching Postman):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_global_project_basic; import json; print(json.dumps(get_global_project_basic('YOUR_PLAN_ID'), indent=2, default=str))"
+```
+
+---
+
 ## Database (Wave 1) and CRUD modules
 
 PostgreSQL settings are loaded from the **project root `.env`** (see `.env.example`). Shared helpers live under **`db/`** (e.g. `connection.py`, `schema.sql`, `apply_schema.py`).

@@ -1,13 +1,21 @@
 """
 Coohom Open API client. Loads ``.env`` from this package directory (next to ``coohom_client.py``).
 
+Reference Postman collection (sanitized, env-based scripts): ``Coohom/postman/Coohom.postman_collection.json``.
+
 Authentication:
-- Default: ``COOHOM_API_KEY`` + ``COOHOM_API_SECRET`` — signed query params ``appkey``,
-  ``timestamp`` (ms), ``sign`` (MD5 of sorted ``key+value`` concatenation + secret).
+- ``open_platform`` (default): ``appkey``, ``timestamp`` (ms), ``sign`` where ``sign`` is
+  MD5(sorted ``key+value`` for all query params except ``sign``, then append ``secret``).
+- ``i18n``: Global / Team Projects APIs — ``sign`` = MD5(``secret`` + ``appkey`` + ``timestamp``);
+  ``appuid`` is not part of the sign string. Set ``COOHOM_SIGN_METHOD=i18n`` when calling
+  ``www`` Open APIs that use this rule. Methods :meth:`CoohomClient.get_team_project_tags` and
+  :meth:`CoohomClient.put_team_project_tag` always use ``https://api.coohom.com`` and i18n signing
+  (override host with ``COOHOM_I18N_API_BASE`` if your contract says otherwise).
+- ``i18n_appuid``: ``MD5(secret+appkey+appuid+timestamp)`` — used by IFC import and similar global
+  APIs in the official Postman collection (``appuid`` must be present in query before signing).
 - Optional: ``COOHOM_ACCESS_TOKEN`` — if set, requests use ``Authorization: Bearer`` and no signing.
 
-Confirm parameter names and signing rules against your Coohom Open Platform contract; platforms
-sometimes vary by API version.
+Confirm signing rules against each Coohom document (Open Platform vs global i18n-design).
 """
 
 from __future__ import annotations
@@ -22,11 +30,68 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, FrozenSet, Mapping
 
 logger = logging.getLogger(__name__)
 
 _COOHOM_PACKAGE_DIR = Path(__file__).resolve().parent
+
+# Global i18n-design APIs (Team Projects doc) are only served from this host, not www.coohom.com.
+_DEFAULT_I18N_API_BASE = "https://api.coohom.com"
+
+
+def _global_i18n_api_base() -> str:
+    load_env()
+    raw = os.environ.get("COOHOM_I18N_API_BASE", "").strip()
+    return (raw or _DEFAULT_I18N_API_BASE).rstrip("/")
+
+
+_DEFAULT_SAAS_OPENAPI_BASE = "https://www.coohom.com"
+
+
+def _saas_openapi_base() -> str:
+    """
+    Host for ``/api/saas/openapi/...`` (design list, design basic). Those routes return 404 on
+    ``api.coohom.com``; if ``COOHOM_API_BASE`` is the global API host, we still call ``www``.
+    """
+    load_env()
+    override = os.environ.get("COOHOM_SAAS_OPENAPI_BASE", "").strip()
+    if override:
+        return override.rstrip("/")
+    main = os.environ.get("COOHOM_API_BASE", "").strip() or _DEFAULT_SAAS_OPENAPI_BASE
+    main = main.rstrip("/")
+    if "api.coohom.com" in main:
+        return _DEFAULT_SAAS_OPENAPI_BASE
+    return main
+
+
+def _saas_openapi_sign_style() -> str:
+    """Default ``open_platform``; set ``COOHOM_OPENAPI_SIGN_METHOD=i18n`` if your contract matches Team Projects signing for SaaS paths."""
+    load_env()
+    v = os.environ.get("COOHOM_OPENAPI_SIGN_METHOD", "").strip().lower()
+    return "i18n" if v in ("i18n", "global_i18n") else "open_platform"
+
+
+def _global_design_list_request_sign_options() -> tuple[str, FrozenSet[str] | None]:
+    """
+    How to sign ``GET /global/design/list``. Env ``COOHOM_GLOBAL_DESIGN_LIST_SIGN``:
+
+    - ``i18n_appuid`` (default): ``MD5(secret+appkey+appuid+timestamp)`` — matches Postman for
+      ``/global/design/list`` and IFC import; ``appuid`` must be in the query.
+    - ``i18n``: ``MD5(secret+appkey+timestamp)`` only — Team Projects tags pattern (no ``appuid`` in sign).
+    - ``open_platform_exclude_appuid``: sorted param MD5 + secret, ``appuid`` omitted from sign.
+    - ``open_platform`` / ``all``: every query param including ``appuid`` in the sorted sign.
+    """
+    load_env()
+    v = os.environ.get("COOHOM_GLOBAL_DESIGN_LIST_SIGN", "").strip().lower()
+    if v in ("open_platform", "all", "include_appuid"):
+        return "open_platform", None
+    if v in ("open_platform_exclude_appuid", "exclude_appuid", "no_appuid_in_sign"):
+        return "open_platform", frozenset({"appuid"})
+    if v in ("i18n", "tags_style"):
+        return "i18n", None
+    # Default: Postman collection — design list verifies sign when appuid is in MD5 chain.
+    return "i18n_appuid", None
 
 
 class CoohomConfigError(ValueError):
@@ -71,6 +136,8 @@ class CoohomConfig:
     api_key: str
     api_secret: str
     access_token: str | None
+    #: ``open_platform`` | ``i18n`` (see module docstring).
+    sign_method: str
 
     @property
     def uses_bearer(self) -> bool:
@@ -91,16 +158,20 @@ def get_coohom_config() -> CoohomConfig:
         key = _require("COOHOM_API_KEY")
         secret = _require("COOHOM_API_SECRET")
 
+    sign_raw = os.environ.get("COOHOM_SIGN_METHOD", "open_platform").strip().lower()
+    sign_method = "i18n" if sign_raw in ("i18n", "global_i18n", "team_projects") else "open_platform"
+
     return CoohomConfig(
         api_base=base,
         api_key=key,
         api_secret=secret,
         access_token=token,
+        sign_method=sign_method,
     )
 
 
-def _sign(params: Mapping[str, Any], secret: str) -> str:
-    """MD5 sign for sorted key+value pairs (excluding ``sign``), then append secret."""
+def _sign_open_platform(params: Mapping[str, Any], secret: str) -> str:
+    """MD5(sorted key+value for all params except ``sign``, then append ``secret``)."""
     items: list[tuple[str, str]] = []
     for k, v in params.items():
         if k == "sign" or v is None:
@@ -112,6 +183,16 @@ def _sign(params: Mapping[str, Any], secret: str) -> str:
     items.sort(key=lambda x: x[0])
     body = "".join(f"{k}{v}" for k, v in items)
     return hashlib.md5(f"{body}{secret}".encode("utf-8")).hexdigest()
+
+
+def _sign_i18n(secret: str, appkey: str, timestamp_ms: str) -> str:
+    """Team Projects / global i18n-design: MD5(secret + appkey + timestamp); ``appuid`` not in string."""
+    return hashlib.md5(f"{secret}{appkey}{timestamp_ms}".encode("utf-8")).hexdigest()
+
+
+def _sign_i18n_with_appuid(secret: str, appkey: str, appuid: str, timestamp_ms: str) -> str:
+    """IFC import / some global POSTs: MD5(secret + appkey + appuid + timestamp)."""
+    return hashlib.md5(f"{secret}{appkey}{appuid}{timestamp_ms}".encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -141,7 +222,13 @@ class CoohomClient:
     def config(self) -> CoohomConfig:
         return self._config
 
-    def _merge_params(self, params: Mapping[str, Any] | None) -> dict[str, str]:
+    def _merge_params(
+        self,
+        params: Mapping[str, Any] | None,
+        *,
+        sign_style: str | None = None,
+        open_platform_sign_exclude: FrozenSet[str] | None = None,
+    ) -> dict[str, str]:
         out: dict[str, str] = {k: str(v) for k, v in (params or {}).items() if v is not None}
         if self._config.uses_bearer:
             return out
@@ -155,7 +242,21 @@ class CoohomClient:
         ts = str(int(time.time() * 1000))
         out["appkey"] = self._config.api_key
         out["timestamp"] = ts
-        out["sign"] = _sign(out, self._config.api_secret)
+        style = sign_style or self._config.sign_method
+        if style == "i18n":
+            out["sign"] = _sign_i18n(self._config.api_secret, self._config.api_key, ts)
+        elif style == "i18n_appuid":
+            uid = (out.get("appuid") or "").strip()
+            if not uid:
+                raise CoohomConfigError(
+                    "sign_style i18n_appuid requires a non-empty appuid in the request query params."
+                )
+            out["sign"] = _sign_i18n_with_appuid(self._config.api_secret, self._config.api_key, uid, ts)
+        elif open_platform_sign_exclude:
+            sign_src = {k: v for k, v in out.items() if k not in open_platform_sign_exclude}
+            out["sign"] = _sign_open_platform(sign_src, self._config.api_secret)
+        else:
+            out["sign"] = _sign_open_platform(out, self._config.api_secret)
         return out
 
     def _headers(self, extra: Mapping[str, str] | None) -> dict[str, str]:
@@ -172,19 +273,30 @@ class CoohomClient:
         params: Mapping[str, Any] | None = None,
         json_body: Any | None = None,
         headers: Mapping[str, str] | None = None,
+        api_base: str | None = None,
+        sign_style: str | None = None,
+        open_platform_sign_exclude: FrozenSet[str] | None = None,
     ) -> CoohomResponse:
         """
-        ``path`` is relative to ``COOHOM_API_BASE`` (e.g. ``/foo/api/bar``).
+        ``path`` is relative to ``api_base`` or ``COOHOM_API_BASE`` (e.g. ``/foo/api/bar``).
 
         Auth fields are merged into the query string for all methods unless using bearer token.
+        ``sign_style``: ``open_platform`` | ``i18n`` | ``i18n_appuid`` (see module docstring).
+        For ``open_platform`` only: ``open_platform_sign_exclude`` omits those keys from the sorted
+        sign string (e.g. ``frozenset({'appuid'})`` when the doc says sign without ``appuid``).
         """
         method_u = method.upper()
         if not path.startswith("/"):
             path = "/" + path
 
-        merged = self._merge_params(params)
+        merged = self._merge_params(
+            params,
+            sign_style=sign_style,
+            open_platform_sign_exclude=open_platform_sign_exclude,
+        )
         query = urllib.parse.urlencode(merged) if merged else ""
-        url = f"{self._config.api_base}{path}"
+        base = (api_base or self._config.api_base).rstrip("/")
+        url = f"{base}{path}"
         if query:
             url = f"{url}?{query}"
 
@@ -210,8 +322,23 @@ class CoohomClient:
 
         return CoohomResponse(status_code=status, raw=payload)
 
-    def get(self, path: str, *, params: Mapping[str, Any] | None = None) -> CoohomResponse:
-        return self.request("GET", path, params=params)
+    def get(
+        self,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        api_base: str | None = None,
+        sign_style: str | None = None,
+        open_platform_sign_exclude: FrozenSet[str] | None = None,
+    ) -> CoohomResponse:
+        return self.request(
+            "GET",
+            path,
+            params=params,
+            api_base=api_base,
+            sign_style=sign_style,
+            open_platform_sign_exclude=open_platform_sign_exclude,
+        )
 
     def post(
         self,
@@ -219,5 +346,217 @@ class CoohomClient:
         *,
         params: Mapping[str, Any] | None = None,
         json_body: Any | None = None,
+        api_base: str | None = None,
+        sign_style: str | None = None,
+        open_platform_sign_exclude: FrozenSet[str] | None = None,
     ) -> CoohomResponse:
-        return self.request("POST", path, params=params, json_body=json_body)
+        return self.request(
+            "POST",
+            path,
+            params=params,
+            json_body=json_body,
+            api_base=api_base,
+            sign_style=sign_style,
+            open_platform_sign_exclude=open_platform_sign_exclude,
+        )
+
+    def put(
+        self,
+        path: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        json_body: Any | None = None,
+        api_base: str | None = None,
+        sign_style: str | None = None,
+        open_platform_sign_exclude: FrozenSet[str] | None = None,
+    ) -> CoohomResponse:
+        return self.request(
+            "PUT",
+            path,
+            params=params,
+            json_body=json_body,
+            api_base=api_base,
+            sign_style=sign_style,
+            open_platform_sign_exclude=open_platform_sign_exclude,
+        )
+
+    def get_team_project_tags(self, appuid: str | None = None) -> CoohomResponse:
+        """
+        Team Projects — ``GET .../team-projects/tags`` on ``api.coohom.com``, i18n signing
+        (``MD5(secret+appkey+timestamp)``).
+
+        Postman **Coohom Sign on**: no ``appuid`` query. **Get Team Project Tags**: pass ``appuid``.
+        """
+        params: Mapping[str, Any] | None = (
+            {"appuid": appuid.strip()} if appuid and str(appuid).strip() else None
+        )
+        return self.get(
+            "/global/i18n-design/team-projects/tags",
+            params=params,
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def put_team_project_tag(self, appuid: str, tag_id: str, plan_id: str) -> CoohomResponse:
+        """Move a design (plan) to a team project folder (same host and sign as :meth:`get_team_project_tags`)."""
+        return self.put(
+            "/global/i18n-design/team-projects/project-tag-relation",
+            params={"appuid": appuid, "tag_id": tag_id, "plan_id": plan_id},
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def enterprise_register(
+        self,
+        register_appuid: str,
+        json_body: Mapping[str, Any],
+    ) -> CoohomResponse:
+        """
+        POST ``/global/i18n-user/enterprise-register`` (query ``appuid`` = new third-party user id).
+
+        ``json_body`` typically includes ``name``, ``email``, ``password``, ``roleId``. Signing:
+        ``MD5(secret+appkey+timestamp)`` (``i18n``), per Postman collection defaults.
+        """
+        return self.post(
+            "/global/i18n-user/enterprise-register",
+            params={"appuid": register_appuid},
+            json_body=dict(json_body),
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def get_global_design_basic(
+        self,
+        design_id: str,
+        *,
+        appuid: str | None = None,
+        use_v2: bool = False,
+    ) -> CoohomResponse:
+        """
+        GET ``/global/design/{designId}/basic`` or ``.../basic/v2`` on ``api.coohom.com``.
+
+        Uses ``i18n`` signing (``secret+appkey+timestamp``). Postman **Get Project Basic Info** leaves
+        the ``appuid`` query param disabled — pass ``appuid`` only if your contract requires it.
+        """
+        safe = urllib.parse.quote(str(design_id).strip(), safe="")
+        suffix = "/basic/v2" if use_v2 else "/basic"
+        path = f"/global/design/{safe}{suffix}"
+        params: dict[str, str] | None = {"appuid": appuid.strip()} if appuid and str(appuid).strip() else None
+        return self.get(
+            path,
+            params=params,
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def ifc_import_submit(self, appuid: str, ifc_url: str) -> CoohomResponse:
+        """POST ``/global/ifc-import`` with JSON ``{{"ifcUrl": "..."}}``; sign includes ``appuid`` (Postman)."""
+        return self.post(
+            "/global/ifc-import",
+            params={"appuid": appuid},
+            json_body={"ifcUrl": ifc_url},
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n_appuid",
+        )
+
+    def ifc_import_status(
+        self,
+        appuid: str,
+        task_id: str,
+        *,
+        extra_params: Mapping[str, Any] | None = None,
+    ) -> CoohomResponse:
+        """GET ``/global/ifc-import/status`` with ``task_id``; same signing as :meth:`ifc_import_submit`."""
+        merged: dict[str, Any] = {"appuid": appuid, "task_id": task_id}
+        if extra_params:
+            merged.update(dict(extra_params))
+        return self.get(
+            "/global/ifc-import/status",
+            params=merged,
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n_appuid",
+        )
+
+    def list_global_design_projects(
+        self,
+        appuid: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+    ) -> CoohomResponse:
+        """
+        Global API — paginated project list with details (``planId``, ``name``, ``tagId``, …).
+
+        ``GET /global/design/list`` on ``api.coohom.com``. Default sign: ``i18n_appuid``
+        (``MD5(secret+appkey+appuid+timestamp)``). Override with ``COOHOM_GLOBAL_DESIGN_LIST_SIGN``
+        (see ``_global_design_list_request_sign_options``).
+
+        Required by Coohom: ``appuid``, ``start``, ``num`` (defaults ``0``, ``20``; ``num`` clamped
+        to 1–50). Optional: ``status``, ``sort``, ``keyword``, ``time``.
+        """
+        load_env()
+        path = os.environ.get("COOHOM_PATH_GLOBAL_DESIGN_LIST", "").strip() or "/global/design/list"
+        merged: dict[str, Any] = dict(params or {})
+        if appuid and "appuid" not in merged:
+            merged["appuid"] = appuid
+        if "start" not in merged:
+            merged["start"] = 0
+        if "num" not in merged:
+            merged["num"] = 20
+        try:
+            n = int(merged["num"])
+            merged["num"] = min(max(n, 1), 50)
+        except (TypeError, ValueError):
+            merged["num"] = 20
+        style, excl = _global_design_list_request_sign_options()
+        return self.get(
+            path,
+            params=merged,
+            api_base=_global_i18n_api_base(),
+            sign_style=style,
+            open_platform_sign_exclude=excl,
+        )
+
+    def get_design_basic_v2(self, design_id: str) -> CoohomResponse:
+        """
+        Design summary (JSON envelope ``c`` / ``d``). Default path matches getters docstring;
+        override with ``COOHOM_PATH_DESIGN_BASIC_V2`` (placeholders: ``{design_id}``, ``{project_id}``).
+        """
+        load_env()
+        tmpl = os.environ.get("COOHOM_PATH_DESIGN_BASIC_V2", "").strip()
+        if tmpl:
+            path = tmpl.format(project_id=design_id, design_id=design_id)
+        else:
+            safe = urllib.parse.quote(str(design_id), safe="")
+            path = f"/api/saas/openapi/v2/design/{safe}/basic"
+        return self.get(
+            path,
+            api_base=_saas_openapi_base(),
+            sign_style=_saas_openapi_sign_style(),
+        )
+
+    def list_designs(
+        self,
+        appuid: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+    ) -> CoohomResponse:
+        """
+        List designs for an Open Platform user. Set ``COOHOM_PATH_LIST_DESIGNS`` if the default
+        path does not match your contract (same placeholders as other ``COOHOM_PATH_*`` vars).
+
+        Default: GET ``/api/saas/openapi/v2/design/list`` on ``www.coohom.com`` (see
+        ``_saas_openapi_base``). Signing: ``open_platform`` unless ``COOHOM_OPENAPI_SIGN_METHOD=i18n``.
+        """
+        load_env()
+        path = os.environ.get("COOHOM_PATH_LIST_DESIGNS", "").strip()
+        if not path:
+            path = "/api/saas/openapi/v2/design/list"
+        merged: dict[str, Any] = dict(params or {})
+        if appuid and "appuid" not in merged:
+            merged["appuid"] = appuid
+        return self.get(
+            path,
+            params=merged,
+            api_base=_saas_openapi_base(),
+            sign_style=_saas_openapi_sign_style(),
+        )

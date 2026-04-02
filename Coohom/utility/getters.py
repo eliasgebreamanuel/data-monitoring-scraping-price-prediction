@@ -58,17 +58,45 @@ def _basic(client: CoohomClient | None, project_id: str) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def list_active_projects(
+def get_team_project_tags(
+    appuid: str | None = None,
+    *,
+    require_appuid: bool = True,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    Team Projects — ``GET .../team-projects/tags``. Matches Postman **Get Team Project Tags** when
+    ``appuid`` is set (or ``COOHOM_APP_UID`` when ``require_appuid`` is true).
+
+    Set ``require_appuid=False`` to call without ``appuid`` (Postman **Coohom Sign on**).
+    """
+    load_env()
+    uid = (appuid if appuid is not None else os.environ.get("COOHOM_APP_UID") or "").strip() or None
+    if require_appuid and not uid:
+        raise CoohomGetterError(
+            "Provide appuid, set COOHOM_APP_UID, or pass require_appuid=False for sign-on-only URL.",
+            None,
+        )
+    return _unwrap(_client(client).get_team_project_tags(uid))
+
+
+def list_user_design_projects(
     appuid: str | None = None,
     *,
     client: CoohomClient | None = None,
     extra_params: Mapping[str, Any] | None = None,
 ) -> Any:
     """
-    List designs (projects) for the given Open Platform app user.
+    List a user's projects (design and/or construction) with details via
+    ``GET https://api.coohom.com/global/design/list``.
 
-    Uses :meth:`coohom_client.CoohomClient.list_designs` (same signing as the rest of the client).
-    Pass ``appuid`` or set ``COOHOM_APP_UID`` in the environment.
+    Default signing matches the official Postman collection: ``MD5(secret+appkey+appuid+timestamp)``
+    (``i18n_appuid``). Override with ``COOHOM_GLOBAL_DESIGN_LIST_SIGN`` if needed (``i18n`` for the
+    tags-only style, ``open_platform``, etc.).
+
+    On success, ``d`` is usually a dict with ``result``, ``count``, ``hasMore``, ``totalCount``.
+    Pagination: ``extra_params`` may include ``start``, ``num`` (max 50), ``status``, ``sort``,
+    ``keyword``, ``time``.
     """
     if appuid is None or str(appuid).strip() == "":
         load_env()
@@ -78,7 +106,117 @@ def list_active_projects(
             "Provide appuid or set COOHOM_APP_UID in the environment.",
             None,
         )
-    return _unwrap(_client(client).list_designs(uid, params=extra_params))
+    return _unwrap(_client(client).list_global_design_projects(uid, params=extra_params))
+
+
+def enterprise_register_user(
+    register_appuid: str,
+    payload: Mapping[str, Any],
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    POST ``/global/i18n-user/enterprise-register``. ``register_appuid`` is the new user's id;
+    ``payload`` should include fields such as ``name``, ``email``, ``password``, ``roleId``.
+    """
+    return _unwrap(_client(client).enterprise_register(register_appuid, payload))
+
+
+def get_global_project_basic(
+    design_id: str,
+    *,
+    appuid: str | None = None,
+    use_env_appuid: bool = False,
+    use_v2: bool = False,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    GET ``/global/design/{designId}/basic`` or ``.../basic/v2`` (Postman **Get Project Basic Info**).
+
+    By default no ``appuid`` query (Postman has that param disabled). Pass ``appuid=...`` or
+    ``use_env_appuid=True`` to add it.
+    """
+    uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
+    if uid is None and use_env_appuid:
+        load_env()
+        uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    return _unwrap(_client(client).get_global_design_basic(design_id, appuid=uid, use_v2=use_v2))
+
+
+def start_ifc_import(
+    ifc_url: str,
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    POST ``/global/ifc-import`` (Postman **Create floor plan from IFC**). Sign:
+    ``MD5(secret+appkey+appuid+timestamp)``.
+
+    ``appuid`` argument, else ``COOHOM_IFC_APPUID``, else ``COOHOM_APP_UID``.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (
+        (appuid or "").strip()
+        or os.environ.get("COOHOM_IFC_APPUID", "").strip()
+        or os.environ.get("COOHOM_APP_UID", "").strip()
+    )
+    if not uid:
+        raise CoohomGetterError(
+            "Provide appuid, or set COOHOM_IFC_APPUID / COOHOM_APP_UID in the environment.",
+            None,
+        )
+    return _unwrap(_client(client).ifc_import_submit(uid, ifc_url))
+
+
+def poll_ifc_import_status(
+    task_id: str,
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """GET ``/global/ifc-import/status`` with ``task_id`` (same signing as :func:`start_ifc_import`)."""
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (
+        (appuid or "").strip()
+        or os.environ.get("COOHOM_IFC_APPUID", "").strip()
+        or os.environ.get("COOHOM_APP_UID", "").strip()
+    )
+    if not uid:
+        raise CoohomGetterError(
+            "Provide appuid, or set COOHOM_IFC_APPUID / COOHOM_APP_UID in the environment.",
+            None,
+        )
+    return _unwrap(_client(client).ifc_import_status(uid, task_id, extra_params=extra_params))
+
+
+def list_active_projects(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    List designs (projects) for the given Open Platform app user (``www.coohom.com`` Open API).
+
+    Uses :meth:`coohom_client.CoohomClient.list_designs`. Pass ``appuid`` or set ``COOHOM_APP_UID``.
+    Pagination defaults ``start=0``, ``num=20``; override via ``extra_params``.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    if not uid:
+        raise CoohomGetterError(
+            "Provide appuid or set COOHOM_APP_UID in the environment.",
+            None,
+        )
+    merged: dict[str, Any] = {"start": 0, "num": 20}
+    if extra_params:
+        merged.update(dict(extra_params))
+    return _unwrap(_client(client).list_designs(uid, params=merged))
 
 
 def _first_key(d: Mapping[str, Any], keys: Sequence[str]) -> Any:
