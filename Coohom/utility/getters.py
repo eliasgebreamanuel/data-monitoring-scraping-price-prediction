@@ -1,41 +1,429 @@
-"""Coohom API and interior asset getters."""
+"""Coohom API and interior asset getters.
+
+Uses :class:`~coohom_client.CoohomClient` (signed or bearer auth from ``.env``).
+Network and transport failures raise :class:`~coohom_client.CoohomRequestError`.
+API envelope failures raise :class:`CoohomGetterError`.
+
+Design-scoped reads use the v2 route that returns JSON API envelopes (e.g.
+``/api/saas/openapi/v2/design/{id}/basic``). Other slices (floor plan, models,
+textures) are taken from the basic payload when present; override paths via
+environment variables if your Open Platform contract lists separate endpoints.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any, Iterable, Mapping, Sequence
+
+logger = logging.getLogger(__name__)
+
+try:
+    from ..coohom_client import CoohomClient, CoohomResponse, load_env
+    from ..config import (
+        MATERIALS_SCHEMA,
+        MATERIALS_SKU_COLUMN,
+        MATERIALS_TABLE,
+        PATH_FLOOR_PLAN,
+        PATH_MODEL_LIST,
+        PATH_MODEL_PRODUCT,
+        PATH_RENDER_STATUS,
+        PATH_TEXTURES,
+    )
+except ImportError:
+    from coohom_client import CoohomClient, CoohomResponse, load_env
+    from config import (
+        MATERIALS_SCHEMA,
+        MATERIALS_SKU_COLUMN,
+        MATERIALS_TABLE,
+        PATH_FLOOR_PLAN,
+        PATH_MODEL_LIST,
+        PATH_MODEL_PRODUCT,
+        PATH_RENDER_STATUS,
+        PATH_TEXTURES,
+    )
 
 
-def get_project_detail(project_id):
-    """Retrieve overall project metadata."""
-    ...
+class CoohomGetterError(RuntimeError):
+    """Business or HTTP failure from a Coohom Open API call."""
+
+    def __init__(self, message: str, response: CoohomResponse | None = None) -> None:
+        super().__init__(message)
+        self.response = response
 
 
-def get_floor_plan_data(project_id):
-    """Access list of rooms and the layout."""
-    ...
+def _raise_getter(
+    message: str,
+    response: CoohomResponse | None = None,
+    *,
+    log_level: int = logging.WARNING,
+) -> None:
+    logger.log(log_level, "Coohom getter: %s", message)
+    raise CoohomGetterError(message, response)
 
 
-def get_model_list_entry_data(project_id):
-    """Retrieve all 3D models placed in the design."""
-    ...
+def _client(client: CoohomClient | None) -> CoohomClient:
+    return client if client is not None else CoohomClient()
 
 
-def get_model_product_information(project_id, model_ids):
-    """Retrieve SKU IDs, dimensions, and finishing parameters of elements in the design."""
-    ...
+def _unwrap(resp: CoohomResponse) -> Any:
+    if resp.status_code != 200:
+        _raise_getter(f"HTTP {resp.status_code}", resp, log_level=logging.ERROR)
+    msg = resp.raw.get("m")
+    if isinstance(msg, str) and msg.lstrip().startswith("<!"):
+        _raise_getter(
+            "Received an HTML error page (unknown path or gateway). "
+            "Check COOHOM_PATH_* overrides in the environment.",
+            resp,
+            log_level=logging.ERROR,
+        )
+    if not resp.is_business_success():
+        _raise_getter(str(msg or resp.raw.get("c")), resp, log_level=logging.WARNING)
+    logger.debug("Coohom getter OK: HTTP 200 business c=%r", resp.raw.get("c"))
+    return resp.data
 
 
-def get_material_texture_properties(project_id):
-    """Identify surface finishes that need to be priced by the scraping ecosystem."""
-    ...
+def _basic(client: CoohomClient | None, project_id: str) -> dict[str, Any]:
+    data = _unwrap(_client(client).get_design_basic_v2(project_id))
+    return data if isinstance(data, dict) else {}
 
 
-def get_render_task_status_result(project_id, task_id):
-    """Pull high-quality images of designed spaces for the consolidation report."""
-    ...
+def get_team_project_tags(
+    appuid: str | None = None,
+    *,
+    require_appuid: bool = True,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    Team Projects — ``GET .../team-projects/tags``. Matches Postman **Get Team Project Tags** when
+    ``appuid`` is set (or ``COOHOM_APP_UID`` when ``require_appuid`` is true).
+
+    Set ``require_appuid=False`` to call without ``appuid`` (Postman **Coohom Sign on**).
+    """
+    load_env()
+    uid = (appuid if appuid is not None else os.environ.get("COOHOM_APP_UID") or "").strip() or None
+    if require_appuid and not uid:
+        _raise_getter(
+            "Provide appuid, set COOHOM_APP_UID, or pass require_appuid=False for sign-on-only URL.",
+            None,
+        )
+    return _unwrap(_client(client).get_team_project_tags(uid))
 
 
-def extract_interior_assets_list(project_id):
-    """Get the list of all interior assets."""
-    ...
+def list_user_design_projects(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    List a user's projects (design and/or construction) with details via
+    ``GET https://api.coohom.com/global/design/list``.
+
+    Default signing matches the official Postman collection: ``MD5(secret+appkey+appuid+timestamp)``
+    (``i18n_appuid``). Override with ``COOHOM_GLOBAL_DESIGN_LIST_SIGN`` if needed (``i18n`` for the
+    tags-only style, ``open_platform``, etc.).
+
+    On success, ``d`` is usually a dict with ``result``, ``count``, ``hasMore``, ``totalCount``.
+    Pagination: ``extra_params`` may include ``start``, ``num`` (max 50), ``status``, ``sort``,
+    ``keyword``, ``time``.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    if not uid:
+        _raise_getter(
+            "Provide appuid or set COOHOM_APP_UID in the environment.",
+            None,
+        )
+    return _unwrap(_client(client).list_global_design_projects(uid, params=extra_params))
 
 
-def validate_interior_assets(assets, db_connection):
-    """Match retrieved SKUs against the PostgreSQL material catalog."""
-    ...
+def enterprise_register_user(
+    register_appuid: str,
+    payload: Mapping[str, Any],
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    POST ``/global/i18n-user/enterprise-register``. ``register_appuid`` is the new user's id;
+    ``payload`` should include fields such as ``name``, ``email``, ``password``, ``roleId``.
+    """
+    return _unwrap(_client(client).enterprise_register(register_appuid, payload))
+
+
+def get_global_project_basic(
+    design_id: str,
+    *,
+    appuid: str | None = None,
+    use_env_appuid: bool = False,
+    use_v2: bool = False,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    GET ``/global/design/{designId}/basic`` or ``.../basic/v2`` (Postman **Get Project Basic Info**).
+
+    By default no ``appuid`` query (Postman has that param disabled). Pass ``appuid=...`` or
+    ``use_env_appuid=True`` to add it.
+    """
+    uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
+    if uid is None and use_env_appuid:
+        load_env()
+        uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    return _unwrap(_client(client).get_global_design_basic(design_id, appuid=uid, use_v2=use_v2))
+
+
+def get_global_floorplan_basic(
+    plan_id: str,
+    *,
+    appuid: str | None = None,
+    use_env_appuid: bool = False,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    GET ``/global/floorplan/{planId}/basic`` — floor plan basic info (Coohom Open Platform doc).
+
+    Same optional ``appuid`` behavior as :func:`get_global_project_basic`.
+    """
+    uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
+    if uid is None and use_env_appuid:
+        load_env()
+        uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    return _unwrap(_client(client).get_global_floorplan_basic(plan_id, appuid=uid))
+
+
+def get_floorplan_basic_v2(
+    plan_id: str,
+    *,
+    level: int | None = None,
+    appuid: str | None = None,
+    use_env_appuid: bool = False,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    GET ``https://openapi.kujiale.com/v2/floorplan/{planId}/basic/v2`` — multi-storey basic info.
+
+    Optional ``level`` filters one storey; omit for ``levels`` + ``levelInfos`` for all.
+    See Coohom Open Platform [Get floor plan basic info V2](https://open.coohom.com/pub/saas/open-platform/doc-detail?app_id=1&node_id=149&node_type=1&doc_tab=doc).
+    """
+    uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
+    if uid is None and use_env_appuid:
+        load_env()
+        uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    return _unwrap(_client(client).get_floorplan_basic_v2(plan_id, level=level, appuid=uid))
+
+
+def start_ifc_import(
+    ifc_url: str,
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    POST ``/global/ifc-import`` (Postman **Create floor plan from IFC**). Sign:
+    ``MD5(secret+appkey+appuid+timestamp)``.
+
+    ``appuid`` argument, else ``COOHOM_IFC_APPUID``, else ``COOHOM_APP_UID``.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (
+        (appuid or "").strip()
+        or os.environ.get("COOHOM_IFC_APPUID", "").strip()
+        or os.environ.get("COOHOM_APP_UID", "").strip()
+    )
+    if not uid:
+        _raise_getter(
+            "Provide appuid, or set COOHOM_IFC_APPUID / COOHOM_APP_UID in the environment.",
+            None,
+        )
+    return _unwrap(_client(client).ifc_import_submit(uid, ifc_url))
+
+
+def poll_ifc_import_status(
+    task_id: str,
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """GET ``/global/ifc-import/status`` with ``task_id`` (same signing as :func:`start_ifc_import`)."""
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (
+        (appuid or "").strip()
+        or os.environ.get("COOHOM_IFC_APPUID", "").strip()
+        or os.environ.get("COOHOM_APP_UID", "").strip()
+    )
+    if not uid:
+        _raise_getter(
+            "Provide appuid, or set COOHOM_IFC_APPUID / COOHOM_APP_UID in the environment.",
+            None,
+        )
+    return _unwrap(_client(client).ifc_import_status(uid, task_id, extra_params=extra_params))
+
+
+def list_active_projects(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    List designs (projects) for the given Open Platform app user (``www.coohom.com`` Open API).
+
+    Uses :meth:`coohom_client.CoohomClient.list_designs`. Pass ``appuid`` or set ``COOHOM_APP_UID``.
+    Pagination defaults ``start=0``, ``num=20``; override via ``extra_params``.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    if not uid:
+        _raise_getter(
+            "Provide appuid or set COOHOM_APP_UID in the environment.",
+            None,
+        )
+    merged: dict[str, Any] = {"start": 0, "num": 20}
+    if extra_params:
+        merged.update(dict(extra_params))
+    return _unwrap(_client(client).list_designs(uid, params=merged))
+
+
+def _first_key(d: Mapping[str, Any], keys: Sequence[str]) -> Any:
+    for k in keys:
+        if k in d and d[k] is not None:
+            return d[k]
+    return None
+
+
+def get_project_detail(project_id: str, *, client: CoohomClient | None = None) -> dict[str, Any]:
+    """Retrieve overall project metadata (v2 design basic)."""
+    return _basic(client, project_id)
+
+
+def get_floor_plan_data(project_id: str, *, client: CoohomClient | None = None) -> Any:
+    """Rooms / layout: dedicated path if set, else known keys inside basic."""
+    c = _client(client)
+    if PATH_FLOOR_PLAN:
+        return _unwrap(c.get(PATH_FLOOR_PLAN.format(project_id=project_id)))
+    b = _basic(c, project_id)
+    return _first_key(b, ("levels", "rooms", "floorPlan", "floorplan", "layout")) or b
+
+
+def get_model_list_entry_data(project_id: str, *, client: CoohomClient | None = None) -> Any:
+    """Placed 3D models / commodities: optional path, else keys inside basic."""
+    c = _client(client)
+    if PATH_MODEL_LIST:
+        return _unwrap(c.get(PATH_MODEL_LIST.format(project_id=project_id)))
+    b = _basic(c, project_id)
+    return _first_key(
+        b,
+        ("models", "modelList", "commodities", "commodityList", "decorationList", "furnitures"),
+    ) or b
+
+
+def get_model_product_information(
+    project_id: str,
+    model_ids: Iterable[str],
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """SKU / product details for given model ids (contract-specific path or basic subset)."""
+    c = _client(client)
+    ids = [str(x) for x in model_ids if x is not None and str(x) != ""]
+    if PATH_MODEL_PRODUCT:
+        path = PATH_MODEL_PRODUCT.format(project_id=project_id)
+        return _unwrap(c.get(path, params={"modelIds": ",".join(ids)} if ids else None))
+    b = _basic(c, project_id)
+    items = _first_key(b, ("models", "modelList", "commodities", "commodityList"))
+    if not isinstance(items, list) or not ids:
+        return items or b
+    id_set = set(ids)
+    return [x for x in items if str(x.get("modelId") or x.get("id") or x.get("commodityId")) in id_set]
+
+
+def get_material_texture_properties(project_id: str, *, client: CoohomClient | None = None) -> Any:
+    """Surface / texture data: optional path, else keys inside basic."""
+    c = _client(client)
+    if PATH_TEXTURES:
+        return _unwrap(c.get(PATH_TEXTURES.format(project_id=project_id)))
+    b = _basic(c, project_id)
+    return _first_key(
+        b,
+        ("materials", "materialList", "textures", "textureList", "finishes", "wallpapers"),
+    ) or b
+
+
+def get_render_task_status_result(
+    project_id: str,
+    task_id: str,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """Render job status / output URL (set COOHOM_PATH_RENDER_STATUS if required)."""
+    c = _client(client)
+    if not PATH_RENDER_STATUS:
+        _raise_getter(
+            "Set COOHOM_PATH_RENDER_STATUS to your contract path, "
+            "e.g. .../v2/design/{project_id}/render/{task_id} (placeholders: "
+            "{project_id}, {task_id}).",
+            None,
+        )
+    path = PATH_RENDER_STATUS.format(project_id=project_id, task_id=task_id)
+    return _unwrap(c.get(path))
+
+
+def extract_interior_assets_list(project_id: str, *, client: CoohomClient | None = None) -> list[dict[str, Any]]:
+    """Flatten model / commodity entries into a list of dicts."""
+    raw = get_model_list_entry_data(project_id, client=client)
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        return [x for x in raw if isinstance(x, dict)]
+    if isinstance(raw, dict):
+        return [raw]
+    return []
+
+
+def validate_interior_assets(
+    assets: Sequence[Mapping[str, Any]],
+    db_connection: Any,
+) -> dict[str, Any]:
+    """Match SKUs on assets against the materials catalog (psycopg ``Connection``).
+
+    Schema, table, and SKU column come from :mod:`Coohom.config` (override via
+    ``COOHOM_DB_MATERIALS_*`` environment variables).
+    """
+    skus: list[str] = []
+    for a in assets:
+        sku = a.get("sku") or a.get("productSku") or a.get("product_sku")
+        if sku is not None and str(sku).strip():
+            skus.append(str(sku).strip())
+    if not skus:
+        logger.debug("validate_interior_assets: no SKUs to check")
+        return {"checked": [], "found": [], "missing": []}
+
+    _sku_sql = (
+        f"SELECT {MATERIALS_SKU_COLUMN} FROM {MATERIALS_SCHEMA}.{MATERIALS_TABLE} "
+        f"WHERE {MATERIALS_SKU_COLUMN} = ANY(%s)"
+    )
+    try:
+        cur = db_connection.execute(
+            _sku_sql,
+            (skus,),
+        )
+        found_rows = {row[0] for row in cur.fetchall()}
+    except Exception:
+        logger.exception(
+            "validate_interior_assets: database query failed (%d sku(s))",
+            len(skus),
+        )
+        raise
+    missing = [s for s in skus if s not in found_rows]
+    if missing:
+        logger.info(
+            "validate_interior_assets: %d missing of %d checked",
+            len(missing),
+            len(skus),
+        )
+    return {"checked": skus, "found": sorted(found_rows), "missing": missing}

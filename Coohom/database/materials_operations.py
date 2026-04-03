@@ -85,6 +85,7 @@ class MaterialsOperations:
     ) -> dict[str, Any]:
         """Insert a material. ``name`` is required; other fields are optional."""
         if not name or not str(name).strip():
+            logger.warning("create_material: name must be non-empty")
             raise ValueError("name must be a non-empty string.")
 
         columns = [
@@ -156,8 +157,10 @@ class MaterialsOperations:
     def list_materials(self, *, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
         """List materials ordered by ``created_at`` descending."""
         if limit < 1:
+            logger.warning("list_materials: invalid limit=%s", limit)
             raise ValueError("limit must be >= 1")
         if offset < 0:
+            logger.warning("list_materials: invalid offset=%s", offset)
             raise ValueError("offset must be >= 0")
 
         query = """
@@ -177,6 +180,7 @@ class MaterialsOperations:
         Update allowed columns only. Unknown keys raise ``ValueError``.
         """
         if not fields:
+            logger.warning("update_material: no fields to update for material_uuid=%s", material_uuid)
             raise ValueError("No fields to update.")
 
         set_parts: list[str] = []
@@ -184,6 +188,7 @@ class MaterialsOperations:
 
         for key, value in fields.items():
             if key not in _ALLOWED_UPDATE_KEYS:
+                logger.warning("update_material: rejected unknown field %r", key)
                 raise ValueError(f"Unknown or non-updatable field: {key!r}")
             param_name = f"val_{key}"
             set_parts.append(f"{key} = %({param_name})s")

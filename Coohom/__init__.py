@@ -8,11 +8,11 @@ from .coohom_client import (
     CoohomClient,
     CoohomConfig,
     CoohomConfigError,
+    CoohomRequestError,
     CoohomResponse,
     get_coohom_config,
     load_env as load_coohom_env,
 )
-
 __all__ = [
     "utility",
     "validation",
@@ -21,6 +21,7 @@ __all__ = [
     "CoohomClient",
     "CoohomConfig",
     "CoohomConfigError",
+    "CoohomRequestError",
     "CoohomResponse",
     "get_coohom_config",
     "load_coohom_env",
