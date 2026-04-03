@@ -552,6 +552,13 @@ class CoohomClient:
         Pagination: ``start`` (offset), ``num`` (page size). Uses ``i18n`` signing
         (``MD5(secret+appkey+timestamp)``). Optional ``appuid`` when your contract requires it.
         """
+        logger.debug(
+            "Coohom client: get_global_design_items design_id=%r start=%s num=%s with_appuid=%s",
+            design_id,
+            start,
+            num,
+            bool(appuid and str(appuid).strip()),
+        )
         safe = urllib.parse.quote(str(design_id).strip(), safe="")
         path = f"{_coohom_cfg.HTTP_PATH_GLOBAL_DESIGN}/{safe}{_coohom_cfg.HTTP_PATH_GLOBAL_DESIGN_ITEM_SUFFIX}"
         params: dict[str, Any] = {"start": int(start), "num": int(num)}
@@ -750,6 +757,7 @@ class CoohomClient:
         or ``exclude_appuid`` / ``i18n_appuid`` per your Coohom contract.
         """
         load_env()
+        logger.debug("Coohom client: bom_listing_init design_id=%r", design_id)
         path = os.environ.get("COOHOM_PATH_BOM_LISTING_INIT", "").strip() or _coohom_cfg.HTTP_PATH_BOM_LISTING_INIT
         params: dict[str, str] = {"design_id": str(design_id).strip(), **_bom_saas_appuid_param()}
         style, excl = _bom_saas_sign_options()
@@ -763,6 +771,7 @@ class CoohomClient:
 
     def bom_listing_state(self, listing_id: str) -> CoohomResponse:
         """BOM state — ``GET .../listing/{listingId}/state`` (``d``: 2 processing, 3 done, 4 failed)."""
+        logger.debug("Coohom client: bom_listing_state listing_id=%r", listing_id)
         safe = urllib.parse.quote(str(listing_id).strip(), safe="")
         path = f"{_coohom_cfg.HTTP_PATH_BOM_LISTING_ROOT}/{safe}{_coohom_cfg.HTTP_PATH_BOM_LISTING_STATE_SUFFIX}"
         extra = _bom_saas_appuid_param()
@@ -777,6 +786,7 @@ class CoohomClient:
 
     def bom_listing_sync(self, listing_id: str) -> CoohomResponse:
         """BOM synchronization — ``POST .../listing/{listingId}/sync``."""
+        logger.debug("Coohom client: bom_listing_sync listing_id=%r", listing_id)
         safe = urllib.parse.quote(str(listing_id).strip(), safe="")
         path = f"{_coohom_cfg.HTTP_PATH_BOM_LISTING_ROOT}/{safe}{_coohom_cfg.HTTP_PATH_BOM_LISTING_SYNC_SUFFIX}"
         extra = _bom_saas_appuid_param()
@@ -796,6 +806,7 @@ class CoohomClient:
         Override path with ``COOHOM_PATH_BOM_FURNITURE_DETAIL`` (placeholders ``{listing_id}``, ``{listingId}``).
         """
         load_env()
+        logger.debug("Coohom client: bom_furniture_detail listing_id=%r", listing_id)
         tmpl = os.environ.get("COOHOM_PATH_BOM_FURNITURE_DETAIL", "").strip()
         if tmpl:
             path = tmpl.format(listing_id=listing_id, listingId=listing_id)

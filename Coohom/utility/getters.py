@@ -192,6 +192,13 @@ def get_global_design_items(
     if uid is None and use_env_appuid:
         load_env()
         uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    logger.debug(
+        "Coohom getter: get_global_design_items design_id=%r start=%s num=%s with_appuid=%s",
+        design_id,
+        start,
+        num,
+        bool(uid),
+    )
     return _unwrap(_client(client).get_global_design_items(design_id, start=start, num=num, appuid=uid))
 
 
@@ -337,7 +344,13 @@ def obtain_bom_from_project(
     GET ``.../listing/{listingId}/soft/outfit/detail``. Matches the documented flow:
     `BOM Initialization` → `BOM Furniture Detail`.
     """
+    logger.debug(
+        "Coohom getter: obtain_bom_from_project start project_id=%r sync_before_detail=%s",
+        project_id,
+        sync_before_detail,
+    )
     c = _client(client)
+    logger.debug("Coohom getter: obtain_bom_from_project BOM listing_init design_id=%r", project_id)
     init_data = _unwrap(c.bom_listing_init(project_id))
     listing_id = _listing_id_from_bom_init(init_data)
     if not listing_id:
@@ -346,9 +359,15 @@ def obtain_bom_from_project(
             "(expected a string or object with listingId / listing_id).",
             None,
         )
-    logger.debug("Coohom BOM: listing_id resolved for project_id=%r", project_id)
+    logger.debug(
+        "Coohom getter: obtain_bom_from_project listing_id=%r project_id=%r",
+        listing_id,
+        project_id,
+    )
     if sync_before_detail:
+        logger.debug("Coohom getter: obtain_bom_from_project BOM listing_sync listing_id=%r", listing_id)
         _unwrap(c.bom_listing_sync(listing_id))
+    logger.debug("Coohom getter: obtain_bom_from_project BOM furniture_detail listing_id=%r", listing_id)
     return _unwrap(c.bom_furniture_detail(listing_id))
 
 
