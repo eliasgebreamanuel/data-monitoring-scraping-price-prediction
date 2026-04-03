@@ -223,6 +223,15 @@ def test_bearer_sets_authorization_header(mock_urlopen: MagicMock) -> None:
 
 
 @patch("coohom_client.urllib.request.urlopen")
+def test_url_error_raises_coohom_request_error(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.side_effect = urllib.error.URLError("timed out")
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        with pytest.raises(cc.CoohomRequestError, match="timed out"):
+            client.get("/x")
+
+
+@patch("coohom_client.urllib.request.urlopen")
 def test_http_error_still_parses_json_body(mock_urlopen: MagicMock) -> None:
     err = urllib.error.HTTPError(
         "https://example.test/x",

@@ -34,29 +34,24 @@ from typing import Any, FrozenSet, Mapping
 
 logger = logging.getLogger(__name__)
 
-_COOHOM_PACKAGE_DIR = Path(__file__).resolve().parent
+try:
+    from . import config as _coohom_cfg
+except ImportError:
+    import config as _coohom_cfg
 
-# Global i18n-design APIs (Team Projects doc) are only served from this host, not www.coohom.com.
-_DEFAULT_I18N_API_BASE = "https://api.coohom.com"
+_COOHOM_PACKAGE_DIR = Path(__file__).resolve().parent
 
 
 def _global_i18n_api_base() -> str:
     load_env()
     raw = os.environ.get("COOHOM_I18N_API_BASE", "").strip()
-    return (raw or _DEFAULT_I18N_API_BASE).rstrip("/")
-
-
-# Kujiale Open API host for multi-storey floor plan basic v2 (not api.coohom.com).
-_DEFAULT_OPENAPI_KUJIALE_BASE = "https://openapi.kujiale.com"
+    return (raw or _coohom_cfg.DEFAULT_API_COOHOM_BASE).rstrip("/")
 
 
 def _openapi_kujiale_base() -> str:
     load_env()
     raw = os.environ.get("COOHOM_OPENAPI_KUJIALE_BASE", "").strip()
-    return (raw or _DEFAULT_OPENAPI_KUJIALE_BASE).rstrip("/")
-
-
-_DEFAULT_SAAS_OPENAPI_BASE = "https://www.coohom.com"
+    return (raw or _coohom_cfg.DEFAULT_OPENAPI_KUJIALE_BASE).rstrip("/")
 
 
 def _saas_openapi_base() -> str:
@@ -68,10 +63,10 @@ def _saas_openapi_base() -> str:
     override = os.environ.get("COOHOM_SAAS_OPENAPI_BASE", "").strip()
     if override:
         return override.rstrip("/")
-    main = os.environ.get("COOHOM_API_BASE", "").strip() or _DEFAULT_SAAS_OPENAPI_BASE
+    main = os.environ.get("COOHOM_API_BASE", "").strip() or _coohom_cfg.DEFAULT_WWW_COOHOM_BASE
     main = main.rstrip("/")
-    if "api.coohom.com" in main:
-        return _DEFAULT_SAAS_OPENAPI_BASE
+    if _coohom_cfg.API_COOHOM_HOST_MARKER in main:
+        return _coohom_cfg.DEFAULT_WWW_COOHOM_BASE.rstrip("/")
     return main
 
 
@@ -108,6 +103,10 @@ class CoohomConfigError(ValueError):
     """Missing or invalid Coohom-related environment variables."""
 
 
+class CoohomRequestError(OSError):
+    """Network failure, timeout, or other transport error calling Coohom APIs."""
+
+
 def load_env() -> None:
     """Load environment variables from ``Coohom/.env`` (same directory as this module)."""
     try:
@@ -125,6 +124,7 @@ def load_env() -> None:
 def _require(name: str, *, allow_empty: bool = False) -> str:
     raw = os.environ.get(name)
     if raw is None:
+        logger.warning("Coohom config: missing required environment variable %s", name)
         raise CoohomConfigError(
             f"Missing {name}. Set it in Coohom/.env next to coohom_client.py (see Coohom/.env.example)."
         )
@@ -132,6 +132,7 @@ def _require(name: str, *, allow_empty: bool = False) -> str:
         return raw
     stripped = raw.strip()
     if not stripped:
+        logger.warning("Coohom config: %s is set but empty", name)
         raise CoohomConfigError(
             f"{name} is set but empty. Set a non-empty value in Coohom/.env next to coohom_client.py."
         )
@@ -157,7 +158,7 @@ class CoohomConfig:
 def get_coohom_config() -> CoohomConfig:
     """Read Coohom settings after loading ``Coohom/.env``."""
     load_env()
-    base = os.environ.get("COOHOM_API_BASE", "").strip() or "https://www.coohom.com"
+    base = os.environ.get("COOHOM_API_BASE", "").strip() or _coohom_cfg.DEFAULT_WWW_COOHOM_BASE
     base = base.rstrip("/")
     token_raw = os.environ.get("COOHOM_ACCESS_TOKEN", "").strip()
     token = token_raw if token_raw else None
@@ -171,13 +172,20 @@ def get_coohom_config() -> CoohomConfig:
     sign_raw = os.environ.get("COOHOM_SIGN_METHOD", "open_platform").strip().lower()
     sign_method = "i18n" if sign_raw in ("i18n", "global_i18n", "team_projects") else "open_platform"
 
-    return CoohomConfig(
+    cfg = CoohomConfig(
         api_base=base,
         api_key=key,
         api_secret=secret,
         access_token=token,
         sign_method=sign_method,
     )
+    logger.debug(
+        "CoohomConfig resolved api_base=%s sign_method=%s bearer=%s",
+        cfg.api_base,
+        cfg.sign_method,
+        cfg.uses_bearer,
+    )
+    return cfg
 
 
 def _sign_open_platform(params: Mapping[str, Any], secret: str) -> str:
@@ -246,6 +254,7 @@ class CoohomClient:
         reserved = {"appkey", "timestamp", "sign"}
         overlap = reserved & set(out.keys())
         if overlap:
+            logger.warning("Coohom client: caller passed reserved query keys %s", sorted(overlap))
             raise CoohomConfigError(
                 f"Do not pass reserved query keys {sorted(reserved)}; they are set by the client."
             )
@@ -258,6 +267,7 @@ class CoohomClient:
         elif style == "i18n_appuid":
             uid = (out.get("appuid") or "").strip()
             if not uid:
+                logger.warning("Coohom client: i18n_appuid signing requested without appuid in params")
                 raise CoohomConfigError(
                     "sign_style i18n_appuid requires a non-empty appuid in the request query params."
                 )
@@ -317,6 +327,7 @@ class CoohomClient:
             req_headers["Content-Type"] = "application/json"
 
         req = urllib.request.Request(url, data=data, headers=req_headers, method=method_u)
+        safe_log_path = f"{base}{path}"
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 raw_bytes = resp.read()
@@ -324,11 +335,40 @@ class CoohomClient:
         except urllib.error.HTTPError as e:
             raw_bytes = e.read()
             status = e.code
+            logger.warning(
+                "Coohom HTTP error %s %s status=%s",
+                method_u,
+                safe_log_path,
+                status,
+            )
+        except urllib.error.URLError as e:
+            reason = e.reason if e.reason is not None else repr(e)
+            logger.error(
+                "Coohom request failed %s %s: %s",
+                method_u,
+                safe_log_path,
+                reason,
+            )
+            raise CoohomRequestError(f"{method_u} {safe_log_path}: {reason!r}") from e
 
         try:
             payload: dict[str, Any] = json.loads(raw_bytes.decode("utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            logger.warning(
+                "Coohom non-JSON response %s %s: %s",
+                method_u,
+                safe_log_path,
+                e,
+            )
             payload = {"c": "-1", "m": raw_bytes[:500].decode("utf-8", errors="replace"), "d": None}
+
+        logger.debug(
+            "Coohom response %s %s status=%s c=%r",
+            method_u,
+            safe_log_path,
+            status,
+            payload.get("c"),
+        )
 
         return CoohomResponse(status_code=status, raw=payload)
 
@@ -401,7 +441,7 @@ class CoohomClient:
             {"appuid": appuid.strip()} if appuid and str(appuid).strip() else None
         )
         return self.get(
-            "/global/i18n-design/team-projects/tags",
+            _coohom_cfg.HTTP_PATH_TEAM_PROJECT_TAGS,
             params=params,
             api_base=_global_i18n_api_base(),
             sign_style="i18n",
@@ -410,7 +450,7 @@ class CoohomClient:
     def put_team_project_tag(self, appuid: str, tag_id: str, plan_id: str) -> CoohomResponse:
         """Move a design (plan) to a team project folder (same host and sign as :meth:`get_team_project_tags`)."""
         return self.put(
-            "/global/i18n-design/team-projects/project-tag-relation",
+            _coohom_cfg.HTTP_PATH_TEAM_PROJECT_TAG_RELATION,
             params={"appuid": appuid, "tag_id": tag_id, "plan_id": plan_id},
             api_base=_global_i18n_api_base(),
             sign_style="i18n",
@@ -428,7 +468,7 @@ class CoohomClient:
         ``MD5(secret+appkey+timestamp)`` (``i18n``), per Postman collection defaults.
         """
         return self.post(
-            "/global/i18n-user/enterprise-register",
+            _coohom_cfg.HTTP_PATH_ENTERPRISE_REGISTER,
             params={"appuid": register_appuid},
             json_body=dict(json_body),
             api_base=_global_i18n_api_base(),
@@ -449,8 +489,12 @@ class CoohomClient:
         the ``appuid`` query param disabled — pass ``appuid`` only if your contract requires it.
         """
         safe = urllib.parse.quote(str(design_id).strip(), safe="")
-        suffix = "/basic/v2" if use_v2 else "/basic"
-        path = f"/global/design/{safe}{suffix}"
+        suffix = (
+            _coohom_cfg.HTTP_PATH_GLOBAL_DESIGN_BASIC_V2_SUFFIX
+            if use_v2
+            else _coohom_cfg.HTTP_PATH_GLOBAL_DESIGN_BASIC_SUFFIX
+        )
+        path = f"{_coohom_cfg.HTTP_PATH_GLOBAL_DESIGN}/{safe}{suffix}"
         params: dict[str, str] | None = {"appuid": appuid.strip()} if appuid and str(appuid).strip() else None
         return self.get(
             path,
@@ -472,7 +516,10 @@ class CoohomClient:
         Optional ``appuid`` query only if your contract requires it.
         """
         safe = urllib.parse.quote(str(plan_id).strip(), safe="")
-        path = f"/global/floorplan/{safe}/basic"
+        path = (
+            f"{_coohom_cfg.HTTP_PATH_GLOBAL_FLOORPLAN}/{safe}"
+            f"{_coohom_cfg.HTTP_PATH_GLOBAL_FLOORPLAN_BASIC_SUFFIX}"
+        )
         params: dict[str, str] | None = {"appuid": appuid.strip()} if appuid and str(appuid).strip() else None
         return self.get(
             path,
@@ -496,7 +543,10 @@ class CoohomClient:
         Override host with ``COOHOM_OPENAPI_KUJIALE_BASE``.
         """
         safe = urllib.parse.quote(str(plan_id).strip(), safe="")
-        path = f"/v2/floorplan/{safe}/basic/v2"
+        path = (
+            f"{_coohom_cfg.HTTP_PATH_OPENAPI_FLOORPLAN_V2}/{safe}"
+            f"{_coohom_cfg.HTTP_PATH_OPENAPI_FLOORPLAN_BASIC_V2_SUFFIX}"
+        )
         params: dict[str, Any] = {}
         if level is not None:
             params["level"] = level
@@ -512,7 +562,7 @@ class CoohomClient:
     def ifc_import_submit(self, appuid: str, ifc_url: str) -> CoohomResponse:
         """POST ``/global/ifc-import`` with JSON ``{{"ifcUrl": "..."}}``; sign includes ``appuid`` (Postman)."""
         return self.post(
-            "/global/ifc-import",
+            _coohom_cfg.HTTP_PATH_IFC_IMPORT,
             params={"appuid": appuid},
             json_body={"ifcUrl": ifc_url},
             api_base=_global_i18n_api_base(),
@@ -531,7 +581,7 @@ class CoohomClient:
         if extra_params:
             merged.update(dict(extra_params))
         return self.get(
-            "/global/ifc-import/status",
+            _coohom_cfg.HTTP_PATH_IFC_IMPORT_STATUS,
             params=merged,
             api_base=_global_i18n_api_base(),
             sign_style="i18n_appuid",
@@ -554,7 +604,10 @@ class CoohomClient:
         to 1–50). Optional: ``status``, ``sort``, ``keyword``, ``time``.
         """
         load_env()
-        path = os.environ.get("COOHOM_PATH_GLOBAL_DESIGN_LIST", "").strip() or "/global/design/list"
+        path = (
+            os.environ.get("COOHOM_PATH_GLOBAL_DESIGN_LIST", "").strip()
+            or _coohom_cfg.HTTP_PATH_GLOBAL_DESIGN_LIST
+        )
         merged: dict[str, Any] = dict(params or {})
         if appuid and "appuid" not in merged:
             merged["appuid"] = appuid
@@ -587,7 +640,10 @@ class CoohomClient:
             path = tmpl.format(project_id=design_id, design_id=design_id)
         else:
             safe = urllib.parse.quote(str(design_id), safe="")
-            path = f"/api/saas/openapi/v2/design/{safe}/basic"
+            path = (
+                f"{_coohom_cfg.HTTP_PATH_SAAS_OPENAPI_DESIGN_V2}/{safe}"
+                f"{_coohom_cfg.HTTP_PATH_SAAS_OPENAPI_DESIGN_BASIC_SUFFIX}"
+            )
         return self.get(
             path,
             api_base=_saas_openapi_base(),
@@ -610,7 +666,7 @@ class CoohomClient:
         load_env()
         path = os.environ.get("COOHOM_PATH_LIST_DESIGNS", "").strip()
         if not path:
-            path = "/api/saas/openapi/v2/design/list"
+            path = _coohom_cfg.HTTP_PATH_SAAS_OPENAPI_DESIGN_LIST
         merged: dict[str, Any] = dict(params or {})
         if appuid and "appuid" not in merged:
             merged["appuid"] = appuid

@@ -1,6 +1,8 @@
 """Coohom API and interior asset getters.
 
 Uses :class:`~coohom_client.CoohomClient` (signed or bearer auth from ``.env``).
+Network and transport failures raise :class:`~coohom_client.CoohomRequestError`.
+API envelope failures raise :class:`CoohomGetterError`.
 
 Design-scoped reads use the v2 route that returns JSON API envelopes (e.g.
 ``/api/saas/openapi/v2/design/{id}/basic``). Other slices (floor plan, models,
@@ -10,20 +12,36 @@ environment variables if your Open Platform contract lists separate endpoints.
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any, Iterable, Mapping, Sequence
 
+logger = logging.getLogger(__name__)
+
 try:
     from ..coohom_client import CoohomClient, CoohomResponse, load_env
+    from ..config import (
+        MATERIALS_SCHEMA,
+        MATERIALS_SKU_COLUMN,
+        MATERIALS_TABLE,
+        PATH_FLOOR_PLAN,
+        PATH_MODEL_LIST,
+        PATH_MODEL_PRODUCT,
+        PATH_RENDER_STATUS,
+        PATH_TEXTURES,
+    )
 except ImportError:
     from coohom_client import CoohomClient, CoohomResponse, load_env
-
-# Optional overrides (full path with {project_id} / {task_id} placeholders).
-_PATH_FLOOR = os.environ.get("COOHOM_PATH_FLOOR_PLAN", "").strip()
-_PATH_MODELS = os.environ.get("COOHOM_PATH_MODEL_LIST", "").strip()
-_PATH_PRODUCT = os.environ.get("COOHOM_PATH_MODEL_PRODUCT", "").strip()
-_PATH_TEXTURE = os.environ.get("COOHOM_PATH_TEXTURES", "").strip()
-_PATH_RENDER = os.environ.get("COOHOM_PATH_RENDER_STATUS", "").strip()
+    from config import (
+        MATERIALS_SCHEMA,
+        MATERIALS_SKU_COLUMN,
+        MATERIALS_TABLE,
+        PATH_FLOOR_PLAN,
+        PATH_MODEL_LIST,
+        PATH_MODEL_PRODUCT,
+        PATH_RENDER_STATUS,
+        PATH_TEXTURES,
+    )
 
 
 class CoohomGetterError(RuntimeError):
@@ -34,22 +52,34 @@ class CoohomGetterError(RuntimeError):
         self.response = response
 
 
+def _raise_getter(
+    message: str,
+    response: CoohomResponse | None = None,
+    *,
+    log_level: int = logging.WARNING,
+) -> None:
+    logger.log(log_level, "Coohom getter: %s", message)
+    raise CoohomGetterError(message, response)
+
+
 def _client(client: CoohomClient | None) -> CoohomClient:
     return client if client is not None else CoohomClient()
 
 
 def _unwrap(resp: CoohomResponse) -> Any:
     if resp.status_code != 200:
-        raise CoohomGetterError(f"HTTP {resp.status_code}", resp)
+        _raise_getter(f"HTTP {resp.status_code}", resp, log_level=logging.ERROR)
     msg = resp.raw.get("m")
     if isinstance(msg, str) and msg.lstrip().startswith("<!"):
-        raise CoohomGetterError(
+        _raise_getter(
             "Received an HTML error page (unknown path or gateway). "
             "Check COOHOM_PATH_* overrides in the environment.",
             resp,
+            log_level=logging.ERROR,
         )
     if not resp.is_business_success():
-        raise CoohomGetterError(str(msg or resp.raw.get("c")), resp)
+        _raise_getter(str(msg or resp.raw.get("c")), resp, log_level=logging.WARNING)
+    logger.debug("Coohom getter OK: HTTP 200 business c=%r", resp.raw.get("c"))
     return resp.data
 
 
@@ -73,7 +103,7 @@ def get_team_project_tags(
     load_env()
     uid = (appuid if appuid is not None else os.environ.get("COOHOM_APP_UID") or "").strip() or None
     if require_appuid and not uid:
-        raise CoohomGetterError(
+        _raise_getter(
             "Provide appuid, set COOHOM_APP_UID, or pass require_appuid=False for sign-on-only URL.",
             None,
         )
@@ -102,7 +132,7 @@ def list_user_design_projects(
         load_env()
     uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
     if not uid:
-        raise CoohomGetterError(
+        _raise_getter(
             "Provide appuid or set COOHOM_APP_UID in the environment.",
             None,
         )
@@ -203,7 +233,7 @@ def start_ifc_import(
         or os.environ.get("COOHOM_APP_UID", "").strip()
     )
     if not uid:
-        raise CoohomGetterError(
+        _raise_getter(
             "Provide appuid, or set COOHOM_IFC_APPUID / COOHOM_APP_UID in the environment.",
             None,
         )
@@ -226,7 +256,7 @@ def poll_ifc_import_status(
         or os.environ.get("COOHOM_APP_UID", "").strip()
     )
     if not uid:
-        raise CoohomGetterError(
+        _raise_getter(
             "Provide appuid, or set COOHOM_IFC_APPUID / COOHOM_APP_UID in the environment.",
             None,
         )
@@ -249,7 +279,7 @@ def list_active_projects(
         load_env()
     uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
     if not uid:
-        raise CoohomGetterError(
+        _raise_getter(
             "Provide appuid or set COOHOM_APP_UID in the environment.",
             None,
         )
@@ -274,8 +304,8 @@ def get_project_detail(project_id: str, *, client: CoohomClient | None = None) -
 def get_floor_plan_data(project_id: str, *, client: CoohomClient | None = None) -> Any:
     """Rooms / layout: dedicated path if set, else known keys inside basic."""
     c = _client(client)
-    if _PATH_FLOOR:
-        return _unwrap(c.get(_PATH_FLOOR.format(project_id=project_id)))
+    if PATH_FLOOR_PLAN:
+        return _unwrap(c.get(PATH_FLOOR_PLAN.format(project_id=project_id)))
     b = _basic(c, project_id)
     return _first_key(b, ("levels", "rooms", "floorPlan", "floorplan", "layout")) or b
 
@@ -283,8 +313,8 @@ def get_floor_plan_data(project_id: str, *, client: CoohomClient | None = None) 
 def get_model_list_entry_data(project_id: str, *, client: CoohomClient | None = None) -> Any:
     """Placed 3D models / commodities: optional path, else keys inside basic."""
     c = _client(client)
-    if _PATH_MODELS:
-        return _unwrap(c.get(_PATH_MODELS.format(project_id=project_id)))
+    if PATH_MODEL_LIST:
+        return _unwrap(c.get(PATH_MODEL_LIST.format(project_id=project_id)))
     b = _basic(c, project_id)
     return _first_key(
         b,
@@ -301,8 +331,8 @@ def get_model_product_information(
     """SKU / product details for given model ids (contract-specific path or basic subset)."""
     c = _client(client)
     ids = [str(x) for x in model_ids if x is not None and str(x) != ""]
-    if _PATH_PRODUCT:
-        path = _PATH_PRODUCT.format(project_id=project_id)
+    if PATH_MODEL_PRODUCT:
+        path = PATH_MODEL_PRODUCT.format(project_id=project_id)
         return _unwrap(c.get(path, params={"modelIds": ",".join(ids)} if ids else None))
     b = _basic(c, project_id)
     items = _first_key(b, ("models", "modelList", "commodities", "commodityList"))
@@ -315,8 +345,8 @@ def get_model_product_information(
 def get_material_texture_properties(project_id: str, *, client: CoohomClient | None = None) -> Any:
     """Surface / texture data: optional path, else keys inside basic."""
     c = _client(client)
-    if _PATH_TEXTURE:
-        return _unwrap(c.get(_PATH_TEXTURE.format(project_id=project_id)))
+    if PATH_TEXTURES:
+        return _unwrap(c.get(PATH_TEXTURES.format(project_id=project_id)))
     b = _basic(c, project_id)
     return _first_key(
         b,
@@ -332,14 +362,14 @@ def get_render_task_status_result(
 ) -> Any:
     """Render job status / output URL (set COOHOM_PATH_RENDER_STATUS if required)."""
     c = _client(client)
-    if not _PATH_RENDER:
-        raise CoohomGetterError(
+    if not PATH_RENDER_STATUS:
+        _raise_getter(
             "Set COOHOM_PATH_RENDER_STATUS to your contract path, "
             "e.g. .../v2/design/{project_id}/render/{task_id} (placeholders: "
             "{project_id}, {task_id}).",
             None,
         )
-    path = _PATH_RENDER.format(project_id=project_id, task_id=task_id)
+    path = PATH_RENDER_STATUS.format(project_id=project_id, task_id=task_id)
     return _unwrap(c.get(path))
 
 
@@ -359,19 +389,41 @@ def validate_interior_assets(
     assets: Sequence[Mapping[str, Any]],
     db_connection: Any,
 ) -> dict[str, Any]:
-    """Match SKUs on assets against ``public.materials`` (psycopg ``Connection``)."""
+    """Match SKUs on assets against the materials catalog (psycopg ``Connection``).
+
+    Schema, table, and SKU column come from :mod:`Coohom.config` (override via
+    ``COOHOM_DB_MATERIALS_*`` environment variables).
+    """
     skus: list[str] = []
     for a in assets:
         sku = a.get("sku") or a.get("productSku") or a.get("product_sku")
         if sku is not None and str(sku).strip():
             skus.append(str(sku).strip())
     if not skus:
+        logger.debug("validate_interior_assets: no SKUs to check")
         return {"checked": [], "found": [], "missing": []}
 
-    cur = db_connection.execute(
-        "SELECT sku FROM materials WHERE sku = ANY(%s)",
-        (skus,),
+    _sku_sql = (
+        f"SELECT {MATERIALS_SKU_COLUMN} FROM {MATERIALS_SCHEMA}.{MATERIALS_TABLE} "
+        f"WHERE {MATERIALS_SKU_COLUMN} = ANY(%s)"
     )
-    found_rows = {row[0] for row in cur.fetchall()}
+    try:
+        cur = db_connection.execute(
+            _sku_sql,
+            (skus,),
+        )
+        found_rows = {row[0] for row in cur.fetchall()}
+    except Exception:
+        logger.exception(
+            "validate_interior_assets: database query failed (%d sku(s))",
+            len(skus),
+        )
+        raise
     missing = [s for s in skus if s not in found_rows]
+    if missing:
+        logger.info(
+            "validate_interior_assets: %d missing of %d checked",
+            len(missing),
+            len(skus),
+        )
     return {"checked": skus, "found": sorted(found_rows), "missing": missing}
