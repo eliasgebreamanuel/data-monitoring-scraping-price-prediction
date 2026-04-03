@@ -80,15 +80,12 @@ class Config:
     QTO_CLASS_BEAM = "IfcBeam"
 
     QTO_SECTION_CONCRETE_TITLE = "1. Concrete works"
-    QTO_SECTION_CONCRETE_DESC = "This section includes reinforced concrete structural elements extracted from the model."
     QTO_SECTION_CONCRETE_COLUMN_TITLE = "1.1 Column"
     QTO_SECTION_CONCRETE_SLAB_TITLE = "1.2 Slab"
     QTO_SECTION_MASONRY_TITLE = "2. Masonry works"
-    QTO_SECTION_MASONRY_DESC = "This section includes masonry wall elements extracted from the model."
     QTO_SECTION_MASONRY_EXTERNAL_TITLE = "2.1 External"
     QTO_SECTION_MASONRY_INTERNAL_TITLE = "2.2 Internal"
     QTO_SECTION_RAILING_TITLE = "3. Railing works"
-    QTO_SECTION_RAILING_DESC = "This section includes Railing elements extracted from the model."
     QTO_SECTION_RAILING_GLASS_TITLE = "3.1 Glass railing"
 
     QTO_ITEM_PREFIX_COLUMN = "1.1"
@@ -122,7 +119,7 @@ class Config:
         "Net Volume(m3)",
         "Total Net Volume(m3)",
     )
-    QTO_SLAB_TABLE_WIDTHS = (50, 120, 45, 60, 60, 100, 110)
+    QTO_SLAB_TABLE_WIDTHS = (50, 120, 45, 80, 60, 90, 110)
 
     QTO_MASONRY_TABLE_HEADERS = (
         "Item No",

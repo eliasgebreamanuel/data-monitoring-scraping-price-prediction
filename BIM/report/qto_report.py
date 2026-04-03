@@ -236,6 +236,49 @@ class QTOReport(Report):
             return cfg.QTO_EMPTY_CELL_VALUE, cfg.QTO_EMPTY_CELL_VALUE
         return f"{match.group(1)}", f"{match.group(2)}"
 
+    def _parse_slab_thickness_cm_from_text(self, text: str) -> float:
+        """Extract slab thickness from text patterns such as '200mm' or '20cm'."""
+        if not text:
+            return 0.0
+
+        mm_match = re.search(r"(\d+(?:\.\d+)?)\s*mm\b", text, flags=re.IGNORECASE)
+        if mm_match:
+            return self._to_float(mm_match.group(1), 0.0) / 10.0
+
+        cm_match = re.search(r"(\d+(?:\.\d+)?)\s*cm\b", text, flags=re.IGNORECASE)
+        if cm_match:
+            return self._to_float(cm_match.group(1), 0.0)
+
+        return 0.0
+
+    def _slab_thickness_cm(self, element: dict) -> float:
+        """
+        Compute slab thickness in cm.
+        Priority:
+        1) Parse explicit thickness from label/name (e.g. Generic 200mm).
+        2) Use BaseQuantities Width when available.
+        3) Derive from NetVolume / NetArea (meters) then convert to cm.
+        """
+        label_cm = self._parse_slab_thickness_cm_from_text(self._type_label(element))
+        if label_cm > 0:
+            return label_cm
+
+        name_cm = self._parse_slab_thickness_cm_from_text(str(element.get(cfg.QTO_KEY_NAME, "")))
+        if name_cm > 0:
+            return name_cm
+
+        width = self._quantity(element, cfg.QTO_QUANTITY_WIDTH, 0.0)
+        if width > 0:
+            # Width is typically in meters in IFC base quantities.
+            return width * 100.0
+
+        net_area = self._quantity(element, cfg.QTO_QUANTITY_NET_AREA, 0.0)
+        net_volume = self._quantity(element, cfg.QTO_QUANTITY_NET_VOLUME, 0.0)
+        if net_area > 0 and net_volume > 0:
+            return (net_volume / net_area) * 100.0
+
+        return 0.0
+
     def _collect_class_elements(self, data: list) -> dict[str, list[dict]]:
         grouped = {
             cfg.QTO_CLASS_WALL_STANDARD: [],
@@ -276,7 +319,7 @@ class QTOReport(Report):
                 }
 
             grouped[type_label]["count"] += 1
-            grouped[type_label]["net_volume"] += self._quantity(element, cfg.QTO_QUANTITY_NET_VOLUME, 0.0)
+            grouped[type_label]["net_volume"] = self._quantity(element, cfg.QTO_QUANTITY_NET_VOLUME, 0.0)
 
         rows = []
         for index, type_label in enumerate(sorted(grouped.keys()), start=1):
@@ -302,13 +345,16 @@ class QTOReport(Report):
 
         for element in slabs:
             type_label = self._type_label(element)
+            slab_thickness_cm = self._slab_thickness_cm(element)
             if type_label not in grouped:
                 grouped[type_label] = {
-                    "thickness": self._quantity(element, cfg.QTO_QUANTITY_WIDTH, 0.0),
+                    "thickness": slab_thickness_cm,
                     "count": 0,
                     "net_area": 0.0,
                     "net_volume": 0.0,
                 }
+            else:
+                grouped[type_label]["thickness"] = max(grouped[type_label]["thickness"], slab_thickness_cm)
 
             grouped[type_label]["count"] += 1
             grouped[type_label]["net_area"] += self._quantity(element, cfg.QTO_QUANTITY_NET_AREA, 0.0)
@@ -317,14 +363,13 @@ class QTOReport(Report):
         rows = []
         for index, type_label in enumerate(sorted(grouped.keys()), start=1):
             item = grouped[type_label]
-            count = item["count"]
             net_volume_value = item["net_volume"]
-            total_net_volume = net_volume_value * count
+            total_net_volume = net_volume_value
             rows.append(
                 [
                     f"{cfg.QTO_ITEM_PREFIX_SLAB}.{index}",
                     type_label,
-                    str(count),
+                    str(item["count"]),
                     self._fmt_number(item["thickness"]),
                     self._fmt_number(item["net_area"]),
                     self._fmt_number(net_volume_value),
@@ -402,14 +447,6 @@ class QTOReport(Report):
     def _append_concrete_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
         elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
         elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        elements.append(
-            Paragraph(
-                cfg.QTO_SECTION_CONCRETE_DESC,
-                self.styles[cfg.QA_STYLE_BODY_TEXT],
-            )
-        )
-        elements.append(Spacer(1, cfg.QTO_SPACER_8))
-
         elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_COLUMN_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
         elements.append(Spacer(1, cfg.QTO_SPACER_6))
         column_rows = self._aggregate_column_rows(grouped_classes.get(cfg.QTO_CLASS_COLUMN, []))
@@ -437,14 +474,6 @@ class QTOReport(Report):
     def _append_masonry_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
         elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
         elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        elements.append(
-            Paragraph(
-                cfg.QTO_SECTION_MASONRY_DESC,
-                self.styles[cfg.QA_STYLE_BODY_TEXT],
-            )
-        )
-        elements.append(Spacer(1, cfg.QTO_SPACER_8))
-
         walls = grouped_classes.get(cfg.QTO_CLASS_WALL_STANDARD, [])
         external_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_EXTERNAL]
         internal_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_INTERNAL]
@@ -480,14 +509,6 @@ class QTOReport(Report):
     def _append_railing_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
         elements.append(Paragraph(cfg.QTO_SECTION_RAILING_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
         elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        elements.append(
-            Paragraph(
-                cfg.QTO_SECTION_RAILING_DESC,
-                self.styles[cfg.QA_STYLE_BODY_TEXT],
-            )
-        )
-        elements.append(Spacer(1, cfg.QTO_SPACER_8))
-
         elements.append(Paragraph(cfg.QTO_SECTION_RAILING_GLASS_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
         elements.append(Spacer(1, cfg.QTO_SPACER_4))
         railing_rows = self._aggregate_railing_rows(grouped_classes.get(cfg.QTO_CLASS_RAILING, []), cfg.QTO_ITEM_PREFIX_RAILING)

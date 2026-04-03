@@ -9,6 +9,7 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
 
 from ..config import Config as cfg
+from ..qto.extraction import build_qto_report
 from ..utility.logger import get_logger
 from .report import Report
 
@@ -106,142 +107,20 @@ class BOQReport(Report):
     def _fmt_qty(self, value: float) -> str:
         return format(value, f".{cfg.QTO_NUMBER_DECIMALS}f")
 
-    def _total_net_volume_for_qty(self, elements: list[dict]) -> float:
-        grouped: dict[str, dict[str, float | int]] = {}
-        for element in elements:
-            if not isinstance(element, dict):
-                continue
-            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-            if not isinstance(props, dict):
-                continue
-            bq = props.get(cfg.QTO_KEY_BASE_QUANTITIES) or {}
-            if not isinstance(bq, dict):
-                continue
+    def _qto_totals(self, elements: list[dict]) -> dict:
+        _, totals = build_qto_report(elements)
+        return totals
 
-            type_label = str(element.get(cfg.QTO_KEY_IFC_TYPE, cfg.QTO_TYPE_UNKNOWN))
-            if type_label not in grouped:
-                grouped[type_label] = {"count": 0, "net_volume": 0.0}
+    def _total_net_volume_from_qto(self, elements: list[dict]) -> float:
+        return self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_NET_VOLUME), 0.0)
 
-            grouped[type_label]["count"] += 1
-            grouped[type_label]["net_volume"] += self._to_float(bq.get(cfg.QTO_QUANTITY_NET_VOLUME), 0.0)
+    def _total_length_from_qto(self, elements: list[dict]) -> float:
+        return self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_LENGTH), 0.0)
 
-        total = 0.0
-        for item in grouped.values():
-            net_volume_value = item["net_volume"]
-            count = int(item["count"])
-            total_net_volume = net_volume_value * count
-            total += total_net_volume
-        return total
-
-    def _total_masonry_net_area_for_qty(self, elements: list[dict]) -> float:
-        grouped: dict[str, dict[str, float | int]] = {}
-        for element in elements:
-            if not isinstance(element, dict):
-                continue
-            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-            if not isinstance(props, dict):
-                continue
-            bq = props.get(cfg.QTO_KEY_BASE_QUANTITIES) or {}
-            if not isinstance(bq, dict):
-                continue
-
-            type_label = str(element.get(cfg.QTO_KEY_IFC_TYPE, cfg.QTO_TYPE_UNKNOWN))
-            if type_label not in grouped:
-                grouped[type_label] = {"count": 0, "net_area": 0.0}
-
-            grouped[type_label]["count"] += 1
-            side_area = self._to_float(bq.get(cfg.QTO_QUANTITY_NET_SIDE_AREA), 0.0)
-            area = self._to_float(bq.get(cfg.QTO_QUANTITY_NET_AREA), 0.0)
-            grouped[type_label]["net_area"] += side_area if side_area > 0 else area
-
-        total = 0.0
-        for item in grouped.values():
-            net_area_value = item["net_area"]
-            total += net_area_value
-        return total
-
-    def _total_net_area_for_qty(self, elements: list[dict]) -> float:
-        grouped: dict[str, dict[str, float | int]] = {}
-        for element in elements:
-            if not isinstance(element, dict):
-                continue
-            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-            if not isinstance(props, dict):
-                continue
-            bq = props.get(cfg.QTO_KEY_BASE_QUANTITIES) or {}
-            if not isinstance(bq, dict):
-                continue
-
-            type_label = str(element.get(cfg.QTO_KEY_IFC_TYPE, cfg.QTO_TYPE_UNKNOWN))
-            if type_label not in grouped:
-                grouped[type_label] = {"count": 0, "net_area": 0.0}
-
-            grouped[type_label]["count"] += 1
-            side_area = self._to_float(bq.get(cfg.QTO_QUANTITY_NET_SIDE_AREA), 0.0)
-            area = self._to_float(bq.get(cfg.QTO_QUANTITY_NET_AREA), 0.0)
-            grouped[type_label]["net_area"] += side_area if side_area > 0 else area
-
-        total = 0.0
-        for item in grouped.values():
-            net_area_value = float(item["net_area"])
-            count = int(item["count"])
-            total_net_area = net_area_value * count
-            total += total_net_area
-        return total
-
-    def _total_length_for_qty(self, elements: list[dict]) -> float:
-        grouped: dict[str, dict[str, float | int]] = {}
-        for element in elements:
-            if not isinstance(element, dict):
-                continue
-            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-            if not isinstance(props, dict):
-                continue
-            bq = props.get(cfg.QTO_KEY_BASE_QUANTITIES) or {}
-            if not isinstance(bq, dict):
-                continue
-
-            type_label = str(element.get(cfg.QTO_KEY_IFC_TYPE, cfg.QTO_TYPE_UNKNOWN))
-            if type_label not in grouped:
-                grouped[type_label] = {"count": 0, "length": 0.0}
-
-            grouped[type_label]["count"] += 1
-            grouped[type_label]["length"] += self._to_float(bq.get(cfg.QTO_QUANTITY_LENGTH), 0.0)
-
-        total = 0.0
-        for item in grouped.values():
-            length_value = float(item["length"])
-            count = int(item["count"])
-            total_length = length_value * count
-            total += total_length
-        return total
-
-    def _total_railing_length_for_qty(self, elements: list[dict]) -> float:
-        grouped: dict[str, dict[str, float | int]] = {}
-        for element in elements:
-            if not isinstance(element, dict):
-                continue
-            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-            if not isinstance(props, dict):
-                continue
-            bq = props.get(cfg.QTO_KEY_BASE_QUANTITIES) or {}
-            if not isinstance(bq, dict):
-                continue
-
-            type_label = str(element.get(cfg.QTO_KEY_IFC_TYPE, cfg.QTO_TYPE_UNKNOWN))
-            if type_label not in grouped:
-                grouped[type_label] = {"count": 0, "length": 0.0}
-
-            grouped[type_label]["count"] += 1
-            grouped[type_label]["length"] += self._to_float(bq.get(cfg.QTO_QUANTITY_LENGTH), 0.0)
-
-        total = 0.0
-        for item in grouped.values():
-            length_value = item["length"]
-            count = int(item["count"])
-            total_length = length_value 
-            total += total_length
-        return total
+    def _total_masonry_area_from_qto(self, elements: list[dict]) -> float:
+        totals = self._qto_totals(elements)
+        side_area = self._to_float(totals.get(cfg.QTO_QUANTITY_NET_SIDE_AREA), 0.0)
+        return side_area if side_area > 0 else self._to_float(totals.get(cfg.QTO_QUANTITY_NET_AREA), 0.0)
 
     def _is_external(self, element: dict) -> bool:
         props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
@@ -334,11 +213,11 @@ class BOQReport(Report):
         external_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_EXTERNAL]
         internal_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_INTERNAL]
 
-        qty_111 = self._total_net_volume_for_qty(columns)
-        qty_121 = self._total_net_volume_for_qty(slabs)
-        qty_210 = self._total_masonry_net_area_for_qty(external_walls)
-        qty_220 = self._total_masonry_net_area_for_qty(internal_walls)
-        qty_311 = self._total_railing_length_for_qty(railings)
+        qty_111 = self._total_net_volume_from_qto(columns)
+        qty_121 = self._total_net_volume_from_qto(slabs)
+        qty_210 = self._total_masonry_area_from_qto(external_walls)
+        qty_220 = self._total_masonry_area_from_qto(internal_walls)
+        qty_311 = self._total_length_from_qto(railings)
 
         desc_111 = self._group_description(columns, cfg.BOQ_SECTION_COLUMN_DESC_DEFAULT)
         desc_121 = self._group_description(slabs, cfg.BOQ_SECTION_SLAB_DESC_DEFAULT)
