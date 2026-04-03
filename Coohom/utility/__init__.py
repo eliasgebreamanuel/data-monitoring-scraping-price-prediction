@@ -7,6 +7,8 @@ from .getters import (
     get_model_product_information,
     get_material_texture_properties,
     get_render_task_status_result,
+    get_global_design_items,
+    obtain_bom_from_project,
     extract_interior_assets_list,
     validate_interior_assets,
 )
@@ -18,6 +20,8 @@ __all__ = [
     "get_model_product_information",
     "get_material_texture_properties",
     "get_render_task_status_result",
+    "get_global_design_items",
+    "obtain_bom_from_project",
     "extract_interior_assets_list",
     "validate_interior_assets",
 ]

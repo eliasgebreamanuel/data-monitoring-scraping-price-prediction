@@ -173,6 +173,28 @@ def get_global_project_basic(
     return _unwrap(_client(client).get_global_design_basic(design_id, appuid=uid, use_v2=use_v2))
 
 
+def get_global_design_items(
+    design_id: str,
+    *,
+    start: int = 0,
+    num: int = 10,
+    appuid: str | None = None,
+    use_env_appuid: bool = False,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    GET ``/global/design/{designId}/item`` on ``api.coohom.com`` (Postman **Obtain BOM from project**).
+
+    Paginated design items: ``start``, ``num``. Same optional ``appuid`` / ``use_env_appuid`` as
+    :func:`get_global_project_basic`.
+    """
+    uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
+    if uid is None and use_env_appuid:
+        load_env()
+        uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
+    return _unwrap(_client(client).get_global_design_items(design_id, start=start, num=num, appuid=uid))
+
+
 def get_global_floorplan_basic(
     plan_id: str,
     *,
@@ -287,6 +309,47 @@ def list_active_projects(
     if extra_params:
         merged.update(dict(extra_params))
     return _unwrap(_client(client).list_designs(uid, params=merged))
+
+
+def _listing_id_from_bom_init(data: Any) -> str | None:
+    if data is None:
+        return None
+    if isinstance(data, str) and str(data).strip():
+        return str(data).strip()
+    if isinstance(data, dict):
+        for key in ("listingId", "listing_id", "id"):
+            v = data.get(key)
+            if v is not None and str(v).strip():
+                return str(v).strip()
+    return None
+
+
+def obtain_bom_from_project(
+    project_id: str,
+    *,
+    client: CoohomClient | None = None,
+    sync_before_detail: bool = False,
+) -> Any:
+    """
+    Bill of materials — soft outfit / furniture detail for a design (Coohom Open API).
+
+    Runs BOM listing init with ``design_id`` = ``project_id``, optionally POST sync, then
+    GET ``.../listing/{listingId}/soft/outfit/detail``. Matches the documented flow:
+    `BOM Initialization` → `BOM Furniture Detail`.
+    """
+    c = _client(client)
+    init_data = _unwrap(c.bom_listing_init(project_id))
+    listing_id = _listing_id_from_bom_init(init_data)
+    if not listing_id:
+        _raise_getter(
+            "BOM init succeeded but no listing id was found in response d "
+            "(expected a string or object with listingId / listing_id).",
+            None,
+        )
+    logger.debug("Coohom BOM: listing_id resolved for project_id=%r", project_id)
+    if sync_before_detail:
+        _unwrap(c.bom_listing_sync(listing_id))
+    return _unwrap(c.bom_furniture_detail(listing_id))
 
 
 def _first_key(d: Mapping[str, Any], keys: Sequence[str]) -> Any:
