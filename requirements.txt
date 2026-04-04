@@ -6,3 +6,6 @@ pandas
 reportlab
 pytest
 bs4
+psycopg[binary]
+python-dotenv
+psycopg

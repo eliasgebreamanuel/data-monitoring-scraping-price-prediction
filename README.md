@@ -26,3 +26,171 @@ python -m BIM.qa_main
 ```
 python -m pytest BIM/test_qa.py 
 ```
+
+---
+
+## Scraper (supplier bots)
+
+Reusable scraper skeleton and supplier bots (e.g. Tomassini wardrobes, Natuzzi). The bot fetches product listing and detail pages from config-defined URLs and exports results to CSV.
+
+**Prerequisites:** Python 3 (e.g. 3.10+).
+
+### Steps to run the Scraper (from scratch)
+
+Use the **`Scraper/`** directory as the working directory (it contains `config.py`, `run_bot.py`, etc.).
+
+1. **Create and activate a virtual environment** (from repo root or anywhere):
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+On Windows: `.venv\Scripts\activate`
+
+2. **Install dependencies** (from repo root, using the root `requirements.txt`, or install Scraper-specific deps if you maintain a separate list):
+
+```bash
+pip install -r requirements.txt
+```
+
+3. **(Optional)** Change URLs or number of pages — edit **`Scraper/config.py`**: `SUPPLIER_WEBSITES`, `LISTING_PAGES_TO_SCRAPE`, etc.
+
+4. **Run the bot** (from **`Scraper/`**):
+
+```bash
+cd Scraper
+python run_bot.py
+```
+
+You should see logs and a message like: `Done. Wrote 28 products to /path/to/output/tomassini_wardrobes.csv`
+
+**Natuzzi** (Cloudflare): use **FlareSolverr** in Docker, then:
+
+```bash
+docker run -d -p 8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
+cd Scraper
+FLARESOLVERR_URL=http://localhost:8191/v1 python run_natuzzi_bot.py
+```
+
+Output: `Scraper/output/natuzzi_editions.csv`. Without `FLARESOLVERR_URL`, the bot can fall back to undetected-chromedriver (use `--headless` if needed).
+
+5. **Output** — CSV files under **`Scraper/output/`** (e.g. `tomassini_wardrobes.csv`, `natuzzi_editions.csv`).
+
+### Run the bot without activating the venv
+
+From **`Scraper/`**:
+
+```bash
+../.venv/bin/python run_bot.py
+```
+
+(Adjust path to `.venv` if your venv lives elsewhere.)
+
+---
+
+## Coohom (global API client)
+
+Python helpers live under **`Coohom/`** (`coohom_client.py`, `utility/getters.py`). They call **`https://api.coohom.com`** for team tags, project list, global design basic, **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; and **`https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey), using the same i18n signing where applicable.
+
+### Configuration
+
+1. Copy **`Coohom/.env.example`** to **`Coohom/.env`** (same folder as `coohom_client.py`). Do not commit `.env`.
+
+2. Set at least **`COOHOM_API_KEY`**, **`COOHOM_API_SECRET`**, and **`COOHOM_APP_UID`**.
+
+3. **`GET /global/design/list`** (project list) only works for an **`appuid` that is registered** via Coohom enterprise registration. If you see `user not registered`, either register that user (`enterprise_register` / Postman **Register API**) or call the list with a registered id, e.g. `list_user_design_projects(appuid='abz_ils')`, or set **`COOHOM_APP_UID`** to that registered id.
+
+4. Optional: **`COOHOM_IFC_APPUID`** if IFC import uses a different registered user than **`COOHOM_APP_UID`**.
+
+5. Importable Postman collection (env-based scripts, no secrets in the file): **`Coohom/postman/Coohom.postman_collection.json`**.
+
+### How to run (repository root)
+
+Always run from **`ils_ai_re`** (the directory that contains **`Coohom/`**, `BIM/`, `requirements.txt`, etc.) so the `Coohom` package resolves:
+
+```bash
+cd /path/to/ils_ai_re
+```
+
+Use **`PYTHONPATH=.`** (or an activated venv with the project root on `PYTHONPATH`):
+
+```bash
+export PYTHONPATH=.
+# or prefix each command: PYTHONPATH=. python3 ...
+```
+
+### Example one-liners
+
+**List projects** for a registered user (response includes `result`, `count`, `totalCount`):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_projects; import json; print(json.dumps(list_user_design_projects(appuid='YOUR_REGISTERED_APPUID'), indent=2, default=str))"
+```
+
+If **`COOHOM_APP_UID`** in `.env` is already registered, you can omit `appuid=`:
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_projects; import json; print(json.dumps(list_user_design_projects(), indent=2, default=str))"
+```
+
+**Team project tags** (folders):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_team_project_tags; import json; print(json.dumps(get_team_project_tags(), indent=2, default=str))"
+```
+
+**Global design / plan basic** (no `appuid` query by default, matching Postman):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_global_project_basic; import json; print(json.dumps(get_global_project_basic('YOUR_PLAN_ID'), indent=2, default=str))"
+```
+
+**Floor plan basic** (`GET /global/floorplan/{planId}/basic` — [Open Platform doc](https://open.coohom.com/pub/saas/open-platform/doc-detail?app_id=1&node_id=339&node_type=0&doc_tab=doc)):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_global_floorplan_basic; import json; print(json.dumps(get_global_floorplan_basic('YOUR_PLAN_ID'), indent=2, default=str))"
+```
+
+**Floor plan basic v2** (multi-storey on `openapi.kujiale.com` — [doc](https://open.coohom.com/pub/saas/open-platform/doc-detail?app_id=1&node_id=149&node_type=1&doc_tab=doc)):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_floorplan_basic_v2; import json; print(json.dumps(get_floorplan_basic_v2('YOUR_PLAN_ID'), indent=2, default=str))"
+```
+
+Optional one storey: add `level=1` (or `-1` for basement) inside the call.
+
+### Run Coohom client unit tests
+
+From the **repository root**, `coohom_client` tests mock HTTP (no real API calls or `.env` required for signing/URL checks):
+
+```bash
+python3 -m pytest Coohom/test/test_coohom_client.py -v
+```
+
+---
+
+## Database (Wave 1) and CRUD modules
+
+PostgreSQL settings are loaded from the **project root `.env`** (see `.env.example`). Shared helpers live under **`db/`** (e.g. `connection.py`, `schema.sql`, `apply_schema.py`).
+
+Each microservice keeps its own **`database/`** package (independent code, same physical database in dev):
+
+| Location | Role |
+|----------|------|
+| **`db/`** | Connection, schema application, shared PostgreSQL setup |
+| **`Scraper/database/`** | `SupplierOperations`, `SupplierMaterialOperations` (suppliers, `supplier_material`) |
+| **`BIM/database/`** | `MaterialsOperations` (`materials` table) |
+| **`Coohom/database/`** | `MaterialsOperations` (`materials` table), separate copy for service independence |
+
+---
+
+## Running the database CRUD tests
+
+From the **repository root** (with venv activated and PostgreSQL reachable per `.env`):
+
+```bash
+pytest Scraper/test/test_db.py BIM/test/test_bim_materials_db.py Coohom/test/test_coohom_materials_db.py -v
+```
+
+This runs the full Wave 1 DB test suite (Scraper supplier + supplier_material, BIM materials, Coohom materials). All tests should pass when the DB and schema are configured correctly.
