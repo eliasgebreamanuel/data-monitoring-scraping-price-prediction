@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -332,6 +333,20 @@ def test_get_global_design_items_path_and_pagination(mock_urlopen: MagicMock) ->
     assert "num=10" in req.full_url
 
 
+def test_get_global_design_items_empty_design_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty design_id"):
+        client.get_global_design_items("   ")
+
+
+def test_get_global_design_items_invalid_pagination_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="num must be >= 1"):
+        client.get_global_design_items("id-1", num=0)
+    with pytest.raises(cc.CoohomConfigError, match="start must be >= 0"):
+        client.get_global_design_items("id-1", start=-1, num=1)
+
+
 @patch("coohom_client.urllib.request.urlopen")
 def test_get_global_floorplan_basic_path(mock_urlopen: MagicMock) -> None:
     mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
@@ -366,6 +381,22 @@ def test_bom_listing_init_uses_design_id_query(mock_urlopen: MagicMock) -> None:
     assert "design_id=DES-42" in req.full_url
 
 
+def test_bom_listing_init_empty_design_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_listing_init("   ")
+
+
+def test_bom_listing_methods_empty_listing_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_listing_state("")
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_listing_sync("  ")
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_furniture_detail("\t")
+
+
 @patch("coohom_client.urllib.request.urlopen")
 def test_bom_furniture_detail_path(mock_urlopen: MagicMock) -> None:
     mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
@@ -374,6 +405,17 @@ def test_bom_furniture_detail_path(mock_urlopen: MagicMock) -> None:
         client.bom_furniture_detail("LID-9")
     req = mock_urlopen.call_args[0][0]
     assert "/api/saas/openapi/listing/LID-9/soft/outfit/detail" in req.full_url.replace("%2F", "/")
+
+
+def test_bom_furniture_detail_invalid_path_template_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch.dict(
+        os.environ,
+        {"COOHOM_PATH_BOM_FURNITURE_DETAIL": "/api/x/{wrong_placeholder}/detail"},
+        clear=False,
+    ):
+        with pytest.raises(cc.CoohomConfigError, match="listing_id"):
+            client.bom_furniture_detail("LID-1")
 
 
 @patch("coohom_client.urllib.request.urlopen")

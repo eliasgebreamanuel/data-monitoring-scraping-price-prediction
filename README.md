@@ -1,28 +1,35 @@
 1. Create a virtual environment
+
 ```
 python3 -m venv env
 ```
 
-2. Install requirements and dependencies
+1. Install requirements and dependencies
+
 ```
 pip3 install -r requirements.txt
 ```
 
-3. Run the BIM Microservice
+1. Run the BIM Microservice
+
 ```
 python3 -m BIM.test
 ```
 
-4. Run BIM microservice
+1. Run BIM microservice
+
 ```
 uvicorn BIM.main:app --reload
 ```
-5. Run QA report Main 
+
+1. Run QA report Main
+
 ```
 python -m BIM.qa_main
 ```
 
-6. Run QA report test
+1. Run QA report test
+
 ```
 python -m pytest BIM/test_qa.py 
 ```
@@ -37,7 +44,7 @@ Reusable scraper skeleton and supplier bots (e.g. Tomassini wardrobes, Natuzzi).
 
 ### Steps to run the Scraper (from scratch)
 
-Use the **`Scraper/`** directory as the working directory (it contains `config.py`, `run_bot.py`, etc.).
+Use the `**Scraper/`** directory as the working directory (it contains `config.py`, `run_bot.py`, etc.).
 
 1. **Create and activate a virtual environment** (from repo root or anywhere):
 
@@ -48,15 +55,14 @@ source .venv/bin/activate
 
 On Windows: `.venv\Scripts\activate`
 
-2. **Install dependencies** (from repo root, using the root `requirements.txt`, or install Scraper-specific deps if you maintain a separate list):
+1. **Install dependencies** (from repo root, using the root `requirements.txt`, or install Scraper-specific deps if you maintain a separate list):
 
 ```bash
 pip install -r requirements.txt
 ```
 
-3. **(Optional)** Change URLs or number of pages — edit **`Scraper/config.py`**: `SUPPLIER_WEBSITES`, `LISTING_PAGES_TO_SCRAPE`, etc.
-
-4. **Run the bot** (from **`Scraper/`**):
+1. **(Optional)** Change URLs or number of pages — edit `**Scraper/config.py`**: `SUPPLIER_WEBSITES`, `LISTING_PAGES_TO_SCRAPE`, etc.
+2. **Run the bot** (from `**Scraper/`**):
 
 ```bash
 cd Scraper
@@ -75,11 +81,11 @@ FLARESOLVERR_URL=http://localhost:8191/v1 python run_natuzzi_bot.py
 
 Output: `Scraper/output/natuzzi_editions.csv`. Without `FLARESOLVERR_URL`, the bot can fall back to undetected-chromedriver (use `--headless` if needed).
 
-5. **Output** — CSV files under **`Scraper/output/`** (e.g. `tomassini_wardrobes.csv`, `natuzzi_editions.csv`).
+1. **Output** — CSV files under `**Scraper/output/`** (e.g. `tomassini_wardrobes.csv`, `natuzzi_editions.csv`).
 
 ### Run the bot without activating the venv
 
-From **`Scraper/`**:
+From `**Scraper/**`:
 
 ```bash
 ../.venv/bin/python run_bot.py
@@ -91,29 +97,25 @@ From **`Scraper/`**:
 
 ## Coohom (global API client)
 
-Python helpers live under **`Coohom/`** (`coohom_client.py`, `utility/getters.py`). They call **`https://api.coohom.com`** for team tags, project list, global design basic, **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; and **`https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey), using the same i18n signing where applicable.
+Python helpers live under `**Coohom/**` (`coohom_client.py`, `utility/getters.py`). They call `**https://api.coohom.com**` for team tags, project list, global design basic, **global design items** (`/global/design/{designId}/item`, paginated “Obtain BOM from project” style payload), **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; `**https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey); and the **SaaS Open API** on `www` for the **BOM listing** flow (init → optional sync → furniture detail), using the documented signing modes per route.
 
 ### Configuration
 
-1. Copy **`Coohom/.env.example`** to **`Coohom/.env`** (same folder as `coohom_client.py`). Do not commit `.env`.
-
-2. Set at least **`COOHOM_API_KEY`**, **`COOHOM_API_SECRET`**, and **`COOHOM_APP_UID`**.
-
-3. **`GET /global/design/list`** (project list) only works for an **`appuid` that is registered** via Coohom enterprise registration. If you see `user not registered`, either register that user (`enterprise_register` / Postman **Register API**) or call the list with a registered id, e.g. `list_user_design_projects(appuid='abz_ils')`, or set **`COOHOM_APP_UID`** to that registered id.
-
-4. Optional: **`COOHOM_IFC_APPUID`** if IFC import uses a different registered user than **`COOHOM_APP_UID`**.
-
-5. Importable Postman collection (env-based scripts, no secrets in the file): **`Coohom/postman/Coohom.postman_collection.json`**.
+1. Copy `**Coohom/.env.example`** to `**Coohom/.env**` (same folder as `coohom_client.py`). Do not commit `.env`.
+2. Set at least `**COOHOM_API_KEY**`, `**COOHOM_API_SECRET**`, and `**COOHOM_APP_UID**`.
+3. `**GET /global/design/list**` (project list) only works for an `**appuid` that is registered** via Coohom enterprise registration. If you see `user not registered`, either register that user (`enterprise_register` / Postman **Register API**) or call the list with a registered id, e.g. `list_user_design_projects(appuid='abz_ils')`, or set `**COOHOM_APP_UID`** to that registered id.
+4. Optional: `**COOHOM_IFC_APPUID**` if IFC import uses a different registered user than `**COOHOM_APP_UID**`.
+5. Importable Postman collection (env-based scripts, no secrets in the file): `**Coohom/postman/Coohom.postman_collection.json**`.
 
 ### How to run (repository root)
 
-Always run from **`ils_ai_re`** (the directory that contains **`Coohom/`**, `BIM/`, `requirements.txt`, etc.) so the `Coohom` package resolves:
+Always run from `**ils_ai_re**` (the directory that contains `**Coohom/**`, `BIM/`, `requirements.txt`, etc.) so the `Coohom` package resolves:
 
 ```bash
 cd /path/to/ils_ai_re
 ```
 
-Use **`PYTHONPATH=.`** (or an activated venv with the project root on `PYTHONPATH`):
+Use `**PYTHONPATH=.**` (or an activated venv with the project root on `PYTHONPATH`):
 
 ```bash
 export PYTHONPATH=.
@@ -128,7 +130,7 @@ export PYTHONPATH=.
 PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_projects; import json; print(json.dumps(list_user_design_projects(appuid='YOUR_REGISTERED_APPUID'), indent=2, default=str))"
 ```
 
-If **`COOHOM_APP_UID`** in `.env` is already registered, you can omit `appuid=`:
+If `**COOHOM_APP_UID**` in `.env` is already registered, you can omit `appuid=`:
 
 ```bash
 PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_projects; import json; print(json.dumps(list_user_design_projects(), indent=2, default=str))"
@@ -160,6 +162,20 @@ PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_floorplan_basic_
 
 Optional one storey: add `level=1` (or `-1` for basement) inside the call.
 
+**Global design items** (paginated `GET /global/design/{designId}/item` — Coohom global API, same signing as global basic):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_global_design_items; import json; print(json.dumps(get_global_design_items('YOUR_DESIGN_ID', start=0, num=20), indent=2, default=str))"
+```
+
+**Obtain BOM from project** (SaaS flow: listing init → furniture / soft outfit detail; set `**COOHOM_APP_UID**` and BOM signing env vars as in `Coohom/.env.example` if the API returns sign errors):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import obtain_bom_from_project; import json; print(json.dumps(obtain_bom_from_project('YOUR_DESIGN_ID'), indent=2, default=str))"
+```
+
+To run a **listing sync** before detail (when your contract requires it): `obtain_bom_from_project('YOUR_DESIGN_ID', sync_before_detail=True)`.
+
 ### Run Coohom client unit tests
 
 From the **repository root**, `coohom_client` tests mock HTTP (no real API calls or `.env` required for signing/URL checks):
@@ -172,16 +188,18 @@ python3 -m pytest Coohom/test/test_coohom_client.py -v
 
 ## Database (Wave 1) and CRUD modules
 
-PostgreSQL settings are loaded from the **project root `.env`** (see `.env.example`). Shared helpers live under **`db/`** (e.g. `connection.py`, `schema.sql`, `apply_schema.py`).
+PostgreSQL settings are loaded from the **project root `.env`** (see `.env.example`). Shared helpers live under `**db/**` (e.g. `connection.py`, `schema.sql`, `apply_schema.py`).
 
-Each microservice keeps its own **`database/`** package (independent code, same physical database in dev):
+Each microservice keeps its own `**database/**` package (independent code, same physical database in dev):
 
-| Location | Role |
-|----------|------|
-| **`db/`** | Connection, schema application, shared PostgreSQL setup |
-| **`Scraper/database/`** | `SupplierOperations`, `SupplierMaterialOperations` (suppliers, `supplier_material`) |
-| **`BIM/database/`** | `MaterialsOperations` (`materials` table) |
-| **`Coohom/database/`** | `MaterialsOperations` (`materials` table), separate copy for service independence |
+
+| Location                | Role                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------- |
+| `**db/**`               | Connection, schema application, shared PostgreSQL setup                             |
+| `**Scraper/database/**` | `SupplierOperations`, `SupplierMaterialOperations` (suppliers, `supplier_material`) |
+| `**BIM/database/**`     | `MaterialsOperations` (`materials` table)                                           |
+| `**Coohom/database/**`  | `MaterialsOperations` (`materials` table), separate copy for service independence   |
+
 
 ---
 

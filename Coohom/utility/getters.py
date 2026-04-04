@@ -85,7 +85,14 @@ def _unwrap(resp: CoohomResponse) -> Any:
 
 def _basic(client: CoohomClient | None, project_id: str) -> dict[str, Any]:
     data = _unwrap(_client(client).get_design_basic_v2(project_id))
-    return data if isinstance(data, dict) else {}
+    out = data if isinstance(data, dict) else {}
+    logger.debug(
+        "Coohom getter: _basic project_id=%r envelope_d type=%s dict_key_count=%s",
+        project_id,
+        type(data).__name__,
+        len(out),
+    )
+    return out
 
 
 def get_team_project_tags(
@@ -187,19 +194,53 @@ def get_global_design_items(
 
     Paginated design items: ``start``, ``num``. Same optional ``appuid`` / ``use_env_appuid`` as
     :func:`get_global_project_basic`.
+
+    Raises :class:`CoohomGetterError` if ``design_id`` is empty, or ``start`` / ``num`` are invalid.
     """
+    did = str(design_id).strip()
+    if not did:
+        _raise_getter(
+            "get_global_design_items requires a non-empty design_id.",
+            None,
+        )
+    try:
+        start_i = int(start)
+        num_i = int(num)
+    except (TypeError, ValueError):
+        _raise_getter(
+            "get_global_design_items: start and num must be integers.",
+            None,
+        )
+    if start_i < 0:
+        _raise_getter(
+            f"get_global_design_items: start must be >= 0, got {start_i!r}.",
+            None,
+        )
+    if num_i < 1:
+        _raise_getter(
+            f"get_global_design_items: num must be >= 1, got {num_i!r}.",
+            None,
+        )
+
     uid: str | None = str(appuid).strip() if appuid and str(appuid).strip() else None
     if uid is None and use_env_appuid:
         load_env()
         uid = os.environ.get("COOHOM_APP_UID", "").strip() or None
-    logger.debug(
+
+    logger.info(
         "Coohom getter: get_global_design_items design_id=%r start=%s num=%s with_appuid=%s",
-        design_id,
-        start,
-        num,
+        did,
+        start_i,
+        num_i,
         bool(uid),
     )
-    return _unwrap(_client(client).get_global_design_items(design_id, start=start, num=num, appuid=uid))
+    logger.debug(
+        "Coohom getter: get_global_design_items calling client (design_id=%r)",
+        did,
+    )
+    return _unwrap(
+        _client(client).get_global_design_items(did, start=start_i, num=num_i, appuid=uid)
+    )
 
 
 def get_global_floorplan_basic(
@@ -319,15 +360,39 @@ def list_active_projects(
 
 
 def _listing_id_from_bom_init(data: Any) -> str | None:
+    """Extract listing id from BOM init envelope ``d`` (string or dict with known keys)."""
     if data is None:
+        logger.warning("Coohom getter: BOM init response d is None (no listing id).")
         return None
-    if isinstance(data, str) and str(data).strip():
-        return str(data).strip()
+    if isinstance(data, str):
+        stripped = str(data).strip()
+        if stripped:
+            logger.debug("Coohom getter: BOM init listing id from string d=%r", stripped)
+            return stripped
+        logger.warning("Coohom getter: BOM init response d is empty or whitespace string.")
+        return None
     if isinstance(data, dict):
         for key in ("listingId", "listing_id", "id"):
             v = data.get(key)
             if v is not None and str(v).strip():
-                return str(v).strip()
+                out = str(v).strip()
+                logger.debug(
+                    "Coohom getter: BOM init listing id from dict key %r -> %r",
+                    key,
+                    out,
+                )
+                return out
+        keys_preview = list(data.keys())[:25]
+        logger.warning(
+            "Coohom getter: BOM init response d is dict but no listingId/listing_id/id; "
+            "keys (first 25)=%r",
+            keys_preview,
+        )
+        return None
+    logger.warning(
+        "Coohom getter: BOM init response d has unexpected type %s (expected str or dict).",
+        type(data).__name__,
+    )
     return None
 
 
@@ -343,32 +408,56 @@ def obtain_bom_from_project(
     Runs BOM listing init with ``design_id`` = ``project_id``, optionally POST sync, then
     GET ``.../listing/{listingId}/soft/outfit/detail``. Matches the documented flow:
     `BOM Initialization` → `BOM Furniture Detail`.
+
+    Raises :class:`CoohomGetterError` if ``project_id`` is empty or init payload cannot be parsed
+    (see :func:`_listing_id_from_bom_init` logs for details).
     """
-    logger.debug(
-        "Coohom getter: obtain_bom_from_project start project_id=%r sync_before_detail=%s",
-        project_id,
+    pid = str(project_id).strip()
+    if not pid:
+        _raise_getter(
+            "obtain_bom_from_project requires a non-empty project_id (design_id).",
+            None,
+        )
+    logger.info(
+        "Coohom getter: obtain_bom_from_project project_id=%r sync_before_detail=%s",
+        pid,
         sync_before_detail,
     )
     c = _client(client)
-    logger.debug("Coohom getter: obtain_bom_from_project BOM listing_init design_id=%r", project_id)
-    init_data = _unwrap(c.bom_listing_init(project_id))
+    logger.debug("Coohom getter: obtain_bom_from_project BOM listing_init design_id=%r", pid)
+    init_data = _unwrap(c.bom_listing_init(pid))
+    logger.debug(
+        "Coohom getter: obtain_bom_from_project BOM init response d type=%s",
+        type(init_data).__name__,
+    )
     listing_id = _listing_id_from_bom_init(init_data)
     if not listing_id:
         _raise_getter(
             "BOM init succeeded but no listing id was found in response d "
-            "(expected a string or object with listingId / listing_id).",
+            "(expected a string or dict with listingId, listing_id, or id; see logs).",
             None,
         )
     logger.debug(
         "Coohom getter: obtain_bom_from_project listing_id=%r project_id=%r",
         listing_id,
-        project_id,
+        pid,
     )
     if sync_before_detail:
         logger.debug("Coohom getter: obtain_bom_from_project BOM listing_sync listing_id=%r", listing_id)
         _unwrap(c.bom_listing_sync(listing_id))
     logger.debug("Coohom getter: obtain_bom_from_project BOM furniture_detail listing_id=%r", listing_id)
-    return _unwrap(c.bom_furniture_detail(listing_id))
+    detail = _unwrap(c.bom_furniture_detail(listing_id))
+    if isinstance(detail, list):
+        logger.debug(
+            "Coohom getter: obtain_bom_from_project furniture_detail returned list len=%s",
+            len(detail),
+        )
+    else:
+        logger.debug(
+            "Coohom getter: obtain_bom_from_project furniture_detail returned type=%s",
+            type(detail).__name__,
+        )
+    return detail
 
 
 def _first_key(d: Mapping[str, Any], keys: Sequence[str]) -> Any:
@@ -389,6 +478,11 @@ def get_floor_plan_data(project_id: str, *, client: CoohomClient | None = None) 
     if PATH_FLOOR_PLAN:
         return _unwrap(c.get(PATH_FLOOR_PLAN.format(project_id=project_id)))
     b = _basic(c, project_id)
+    logger.debug(
+        "Coohom getter: get_floor_plan_data project_id=%r basic_key_count=%s",
+        project_id,
+        len(b),
+    )
     return _first_key(b, ("levels", "rooms", "floorPlan", "floorplan", "layout")) or b
 
 
@@ -398,6 +492,11 @@ def get_model_list_entry_data(project_id: str, *, client: CoohomClient | None = 
     if PATH_MODEL_LIST:
         return _unwrap(c.get(PATH_MODEL_LIST.format(project_id=project_id)))
     b = _basic(c, project_id)
+    logger.debug(
+        "Coohom getter: get_model_list_entry_data project_id=%r basic_key_count=%s",
+        project_id,
+        len(b),
+    )
     return _first_key(
         b,
         ("models", "modelList", "commodities", "commodityList", "decorationList", "furnitures"),
@@ -417,7 +516,18 @@ def get_model_product_information(
         path = PATH_MODEL_PRODUCT.format(project_id=project_id)
         return _unwrap(c.get(path, params={"modelIds": ",".join(ids)} if ids else None))
     b = _basic(c, project_id)
+    logger.debug(
+        "Coohom getter: get_model_product_information project_id=%r basic_key_count=%s model_id_count=%s",
+        project_id,
+        len(b),
+        len(ids),
+    )
     items = _first_key(b, ("models", "modelList", "commodities", "commodityList"))
+    logger.debug(
+        "Coohom getter: get_model_product_information items type=%s list_len=%s",
+        type(items).__name__,
+        len(items) if isinstance(items, list) else None,
+    )
     if not isinstance(items, list) or not ids:
         return items or b
     id_set = set(ids)
@@ -430,6 +540,11 @@ def get_material_texture_properties(project_id: str, *, client: CoohomClient | N
     if PATH_TEXTURES:
         return _unwrap(c.get(PATH_TEXTURES.format(project_id=project_id)))
     b = _basic(c, project_id)
+    logger.debug(
+        "Coohom getter: get_material_texture_properties project_id=%r basic_key_count=%s",
+        project_id,
+        len(b),
+    )
     return _first_key(
         b,
         ("materials", "materialList", "textures", "textureList", "finishes", "wallpapers"),
@@ -458,6 +573,12 @@ def get_render_task_status_result(
 def extract_interior_assets_list(project_id: str, *, client: CoohomClient | None = None) -> list[dict[str, Any]]:
     """Flatten model / commodity entries into a list of dicts."""
     raw = get_model_list_entry_data(project_id, client=client)
+    logger.debug(
+        "Coohom getter: extract_interior_assets_list project_id=%r raw type=%s list_len=%s",
+        project_id,
+        type(raw).__name__,
+        len(raw) if isinstance(raw, list) else None,
+    )
     if raw is None:
         return []
     if isinstance(raw, list):
