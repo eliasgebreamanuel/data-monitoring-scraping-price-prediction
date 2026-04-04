@@ -107,6 +107,9 @@ class BOQReport(Report):
     def _fmt_qty(self, value: float) -> str:
         return format(value, f".{cfg.QTO_NUMBER_DECIMALS}f")
 
+    def _to_meters(self, value: float) -> float:
+        return self._to_float(value, 0.0) * cfg.QTO_LENGTH_TO_METER_FACTOR
+
     def _qto_totals(self, elements: list[dict]) -> dict:
         _, totals = build_qto_report(elements)
         return totals
@@ -115,7 +118,8 @@ class BOQReport(Report):
         return self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_NET_VOLUME), 0.0)
 
     def _total_length_from_qto(self, elements: list[dict]) -> float:
-        return self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_LENGTH), 0.0)
+        raw_length = self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_LENGTH), 0.0)
+        return self._to_meters(raw_length)
 
     def _total_masonry_area_from_qto(self, elements: list[dict]) -> float:
         totals = self._qto_totals(elements)
@@ -240,7 +244,7 @@ class BOQReport(Report):
             [cfg.BOQ_SECTION_MASONRY_INTERNAL_CODE, desc_220, cfg.BOQ_SECTION_MASONRY_UNIT, self._fmt_qty(qty_220), empty, empty],
             [empty, cfg.BOQ_SECTION_RAILING_TITLE, empty, empty, empty, empty],
             [cfg.BOQ_SECTION_RAILING_CODE, desc_311, cfg.BOQ_SECTION_RAILING_UNIT, self._fmt_qty(qty_311), empty, empty],
-            [empty, cfg.BOQ_SUMMARY_TITLE, empty, empty, empty, empty],
+            
         ]
 
     def _build_table(self, rows: list[list[str]]) -> Table:
@@ -273,7 +277,6 @@ class BOQReport(Report):
             if (
                 re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description)
                 or re.match(cfg.BOQ_SECTION_TITLE_MINOR_REGEX, description)
-                or description.strip().lower() == cfg.BOQ_SUMMARY_TITLE.lower()
             ):
                 table.setStyle(TableStyle([("FONTNAME", (1, row_index), (1, row_index), self.font_name)]))
 
