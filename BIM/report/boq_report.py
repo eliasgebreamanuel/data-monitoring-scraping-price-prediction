@@ -21,7 +21,11 @@ class BOQReport(Report):
 
     def __init__(self, context: dict | None = None):
         self.context = dict(context or {})
-        self.styles = getSampleStyleSheet()
+        try:
+            self.styles = getSampleStyleSheet()
+        except Exception as error:
+            logger.exception("Failed to initialize BOQ sample styles: %s", error)
+            raise
         self.font_name = self._register_primary_font()
 
     def _register_primary_font(self) -> str:
@@ -35,66 +39,70 @@ class BOQReport(Report):
             return cfg.QA_FONT_FALLBACK_NAME
 
     def _draw_header(self, canvas, doc):
-        page_width, page_height = A4
+        try:
+            page_width, page_height = A4
 
-        canvas.setFillColor(cfg.QA_PAGE_BACKGROUND_COLOR)
-        canvas.rect(0, 0, page_width, page_height, stroke=0, fill=1)
+            canvas.setFillColor(cfg.QA_PAGE_BACKGROUND_COLOR)
+            canvas.rect(0, 0, page_width, page_height, stroke=0, fill=1)
 
-        top_margin = cfg.QA_HEADER_TOP_MARGIN
-        banner_height = cfg.QA_HEADER_BANNER_HEIGHT
-        banner_y = page_height - top_margin - banner_height
+            top_margin = cfg.QA_HEADER_TOP_MARGIN
+            banner_height = cfg.QA_HEADER_BANNER_HEIGHT
+            banner_y = page_height - top_margin - banner_height
 
-        canvas.setFillColor(cfg.QA_HEADER_BANNER_COLOR)
-        canvas.rect(0, banner_y, page_width, banner_height, stroke=0, fill=1)
+            canvas.setFillColor(cfg.QA_HEADER_BANNER_COLOR)
+            canvas.rect(0, banner_y, page_width, banner_height, stroke=0, fill=1)
 
-        if getattr(cfg, cfg.QA_LOGO_PATH_ATTR, None):
-            try:
-                logo_h = cfg.QA_HEADER_LOGO_HEIGHT
-                logo_w = cfg.QA_HEADER_LOGO_WIDTH
-                logo_x = cfg.QA_HEADER_LOGO_X
-                logo_y = page_height - top_margin - logo_h + cfg.QA_HEADER_LOGO_Y_OFFSET
-                canvas.drawImage(
-                    cfg.QA_LOGO_PATH,
-                    logo_x,
-                    logo_y,
-                    width=logo_w,
-                    height=logo_h,
-                    preserveAspectRatio=cfg.BOQ_LOGO_PRESERVE_ASPECT_RATIO,
-                    mask=cfg.BOQ_LOGO_MASK,
-                )
-            except Exception as error:
-                logger.warning(cfg.BOQ_LOG_WARNING_LOGO_DRAW, error)
+            if getattr(cfg, cfg.QA_LOGO_PATH_ATTR, None):
+                try:
+                    logo_h = cfg.QA_HEADER_LOGO_HEIGHT
+                    logo_w = cfg.QA_HEADER_LOGO_WIDTH
+                    logo_x = cfg.QA_HEADER_LOGO_X
+                    logo_y = page_height - top_margin - logo_h + cfg.QA_HEADER_LOGO_Y_OFFSET
+                    canvas.drawImage(
+                        cfg.QA_LOGO_PATH,
+                        logo_x,
+                        logo_y,
+                        width=logo_w,
+                        height=logo_h,
+                        preserveAspectRatio=cfg.BOQ_LOGO_PRESERVE_ASPECT_RATIO,
+                        mask=cfg.BOQ_LOGO_MASK,
+                    )
+                except Exception as error:
+                    logger.warning(cfg.BOQ_LOG_WARNING_LOGO_DRAW, error)
 
-        canvas.setFillColor(cfg.QA_HEADER_TEXT_COLOR)
-        canvas.setFont(self.font_name, cfg.QTO_HEADER_TITLE_FONT_SIZE)
-        canvas.drawString(
-            cfg.QTO_HEADER_TITLE_X,
-            banner_y + banner_height - cfg.QTO_HEADER_TITLE_Y_OFFSET,
-            cfg.BOQ_HEADER_TITLE_TEXT,
-        )
+            canvas.setFillColor(cfg.QA_HEADER_TEXT_COLOR)
+            canvas.setFont(self.font_name, cfg.QTO_HEADER_TITLE_FONT_SIZE)
+            canvas.drawString(
+                cfg.QTO_HEADER_TITLE_X,
+                banner_y + banner_height - cfg.QTO_HEADER_TITLE_Y_OFFSET,
+                cfg.BOQ_HEADER_TITLE_TEXT,
+            )
 
-        canvas.setFont(self.font_name, cfg.QTO_HEADER_LABEL_FONT_SIZE)
-        labels_y = banner_y + cfg.QTO_HEADER_LABELS_Y_OFFSET
-        canvas.drawString(
-            cfg.QTO_HEADER_LABEL_PROJECT_X,
-            labels_y,
-            f"{cfg.QTO_HEADER_LABEL_PROJECT_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_PROJECT_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
-        )
-        canvas.drawString(
-            cfg.QTO_HEADER_LABEL_VERSION_X,
-            labels_y,
-            f"{cfg.QTO_HEADER_LABEL_VERSION_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_VERSION_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
-        )
-        canvas.drawString(
-            cfg.QTO_HEADER_LABEL_PHASE_X,
-            labels_y,
-            f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_PHASE_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
-        )
-        canvas.drawRightString(
-            page_width - cfg.QTO_HEADER_LABEL_DATE_RIGHT_PADDING,
-            labels_y,
-            datetime.now().strftime(cfg.QTO_DATE_FORMAT),
-        )
+            canvas.setFont(self.font_name, cfg.QTO_HEADER_LABEL_FONT_SIZE)
+            labels_y = banner_y + cfg.QTO_HEADER_LABELS_Y_OFFSET
+            canvas.drawString(
+                cfg.QTO_HEADER_LABEL_PROJECT_X,
+                labels_y,
+                f"{cfg.QTO_HEADER_LABEL_PROJECT_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_PROJECT_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
+            )
+            canvas.drawString(
+                cfg.QTO_HEADER_LABEL_VERSION_X,
+                labels_y,
+                f"{cfg.QTO_HEADER_LABEL_VERSION_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_VERSION_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
+            )
+            canvas.drawString(
+                cfg.QTO_HEADER_LABEL_PHASE_X,
+                labels_y,
+                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_PHASE_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
+            )
+            canvas.drawRightString(
+                page_width - cfg.QTO_HEADER_LABEL_DATE_RIGHT_PADDING,
+                labels_y,
+                datetime.now().strftime(cfg.QTO_DATE_FORMAT),
+            )
+        except Exception as error:
+            logger.exception("Failed to draw BOQ report header: %s", error)
+            raise
 
     def _to_float(self, value, default: float = 0.0) -> float:
         try:
@@ -102,6 +110,7 @@ class BOQReport(Report):
                 return default
             return float(value)
         except (TypeError, ValueError):
+            logger.debug("Failed to convert value to float in BOQ report: %r. Using default=%s", value, default)
             return default
 
     def _fmt_qty(self, value: float) -> str:
@@ -111,8 +120,21 @@ class BOQReport(Report):
         return self._to_float(value, 0.0) * cfg.QTO_LENGTH_TO_METER_FACTOR
 
     def _qto_totals(self, elements: list[dict]) -> dict:
-        _, totals = build_qto_report(elements)
-        return totals
+        try:
+            if not isinstance(elements, list):
+                logger.warning(
+                    "Expected list input for QTO total computation but got %s; using empty list.",
+                    type(elements).__name__,
+                )
+                elements = []
+            _, totals = build_qto_report(elements)
+            if not isinstance(totals, dict):
+                logger.warning("QTO totals were not returned as dict; using empty totals.")
+                return {}
+            return totals
+        except Exception as error:
+            logger.exception("Failed to compute QTO totals for BOQ report: %s", error)
+            raise
 
     def _total_net_volume_from_qto(self, elements: list[dict]) -> float:
         return self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_NET_VOLUME), 0.0)
@@ -127,11 +149,16 @@ class BOQReport(Report):
         return side_area if side_area > 0 else self._to_float(totals.get(cfg.QTO_QUANTITY_NET_AREA), 0.0)
 
     def _is_external(self, element: dict) -> bool:
+        if not isinstance(element, dict):
+            logger.warning("Invalid element type in _is_external: %s", type(element).__name__)
+            return False
         props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
         if not isinstance(props, dict):
+            logger.warning("Invalid properties type in _is_external: %s", type(props).__name__)
             return False
         pset = props.get(cfg.QTO_PSET_WALL_COMMON) or {}
         if not isinstance(pset, dict):
+            logger.warning("Invalid wall pset type in _is_external: %s", type(pset).__name__)
             return False
         value = pset.get(cfg.QTO_KEY_IS_EXTERNAL)
 
@@ -145,6 +172,7 @@ class BOQReport(Report):
 
     def _type_label(self, element: dict) -> str:
         if not isinstance(element, dict):
+            logger.warning("Invalid element type in _type_label: %s", type(element).__name__)
             return cfg.QTO_TYPE_UNKNOWN
         props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
         if not isinstance(props, dict):
@@ -209,10 +237,19 @@ class BOQReport(Report):
         return default
 
     def _build_boq_rows(self, data: list[dict]) -> list[list[str]]:
-        columns = [e for e in data if isinstance(e, dict) and e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_COLUMN]
-        slabs = [e for e in data if isinstance(e, dict) and e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_SLAB]
-        walls = [e for e in data if isinstance(e, dict) and e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_WALL_STANDARD]
-        railings = [e for e in data if isinstance(e, dict) and e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_RAILING]
+        if not isinstance(data, list):
+            logger.warning("BOQ row build expected list data but got %s; using empty list.", type(data).__name__)
+            data = []
+
+        valid_elements = [e for e in data if isinstance(e, dict)]
+        skipped_invalid = len(data) - len(valid_elements)
+        if skipped_invalid:
+            logger.info("Skipped %d invalid elements while building BOQ rows.", skipped_invalid)
+
+        columns = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_COLUMN]
+        slabs = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_SLAB]
+        walls = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_WALL_STANDARD]
+        railings = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_RAILING]
 
         external_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_EXTERNAL]
         internal_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_INTERNAL]
@@ -248,39 +285,43 @@ class BOQReport(Report):
         ]
 
     def _build_table(self, rows: list[list[str]]) -> Table:
-        headers = list(cfg.BOQ_TABLE_HEADERS)
-        table = Table(
-            [headers] + rows,
-            repeatRows=cfg.BOQ_TABLE_REPEAT_ROWS,
-            colWidths=list(cfg.BOQ_TABLE_COL_WIDTHS),
-        )
-        table.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
-                    ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
-                    ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
-                    ("FONTNAME", (0, 0), (-1, 0), self.font_name),
-                    ("FONTNAME", (0, 1), (-1, -1), cfg.BOQ_TABLE_BODY_FONT_NAME),
-                    ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
-                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
-                    ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
-                    ("ALIGN", (0, 0), (-1, 0), cfg.BOQ_TABLE_HEADER_ALIGN),
-                    ("ALIGN", (2, 1), (5, -1), cfg.BOQ_TABLE_BODY_ALIGN),
-                ]
+        try:
+            headers = list(cfg.BOQ_TABLE_HEADERS)
+            table = Table(
+                [headers] + rows,
+                repeatRows=cfg.BOQ_TABLE_REPEAT_ROWS,
+                colWidths=list(cfg.BOQ_TABLE_COL_WIDTHS),
             )
-        )
+            table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
+                        ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
+                        ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
+                        ("FONTNAME", (0, 0), (-1, 0), self.font_name),
+                        ("FONTNAME", (0, 1), (-1, -1), cfg.BOQ_TABLE_BODY_FONT_NAME),
+                        ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
+                        ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
+                        ("ALIGN", (0, 0), (-1, 0), cfg.BOQ_TABLE_HEADER_ALIGN),
+                        ("ALIGN", (2, 1), (5, -1), cfg.BOQ_TABLE_BODY_ALIGN),
+                    ]
+                )
+            )
 
-        # Bold only BOQ section titles and summary carry-forward line.
-        for row_index, row in enumerate(rows, start=1):
-            description = str(row[1]) if len(row) > 1 else ""
-            if (
-                re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description)
-                or re.match(cfg.BOQ_SECTION_TITLE_MINOR_REGEX, description)
-            ):
-                table.setStyle(TableStyle([("FONTNAME", (1, row_index), (1, row_index), self.font_name)]))
+            # Bold only BOQ section titles and summary carry-forward line.
+            for row_index, row in enumerate(rows, start=1):
+                description = str(row[1]) if len(row) > 1 else ""
+                if (
+                    re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description)
+                    or re.match(cfg.BOQ_SECTION_TITLE_MINOR_REGEX, description)
+                ):
+                    table.setStyle(TableStyle([("FONTNAME", (1, row_index), (1, row_index), self.font_name)]))
 
-        return table
+            return table
+        except Exception as error:
+            logger.exception("Failed to build BOQ table: %s", error)
+            raise
 
     def generate_pdf_report(self, data: list) -> bytes:
         buffer = BytesIO()

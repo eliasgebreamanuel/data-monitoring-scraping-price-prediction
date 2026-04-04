@@ -460,80 +460,92 @@ class QTOReport(Report):
         return [row]
 
     def _append_concrete_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
-        elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_COLUMN_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        column_rows = self._aggregate_column_rows(grouped_classes.get(cfg.QTO_CLASS_COLUMN, []))
-        elements.append(
-            self._build_table(
-                list(cfg.QTO_COLUMN_TABLE_HEADERS),
-                column_rows if column_rows else self._empty_row(len(cfg.QTO_COLUMN_TABLE_HEADERS)),
-                list(cfg.QTO_COLUMN_TABLE_WIDTHS),
+        try:
+            elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_6))
+            elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_COLUMN_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_6))
+            column_rows = self._aggregate_column_rows(grouped_classes.get(cfg.QTO_CLASS_COLUMN, []))
+            elements.append(
+                self._build_table(
+                    list(cfg.QTO_COLUMN_TABLE_HEADERS),
+                    column_rows if column_rows else self._empty_row(len(cfg.QTO_COLUMN_TABLE_HEADERS)),
+                    list(cfg.QTO_COLUMN_TABLE_WIDTHS),
+                )
             )
-        )
-        elements.append(Spacer(1, cfg.QTO_SPACER_10))
+            elements.append(Spacer(1, cfg.QTO_SPACER_10))
 
-        elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_SLAB_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        slab_rows = self._aggregate_slab_rows(grouped_classes.get(cfg.QTO_CLASS_SLAB, []))
-        elements.append(
-            self._build_table(
-                list(cfg.QTO_SLAB_TABLE_HEADERS),
-                slab_rows if slab_rows else self._empty_row(len(cfg.QTO_SLAB_TABLE_HEADERS)),
-                list(cfg.QTO_SLAB_TABLE_WIDTHS),
+            elements.append(Paragraph(cfg.QTO_SECTION_CONCRETE_SLAB_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_6))
+            slab_rows = self._aggregate_slab_rows(grouped_classes.get(cfg.QTO_CLASS_SLAB, []))
+            elements.append(
+                self._build_table(
+                    list(cfg.QTO_SLAB_TABLE_HEADERS),
+                    slab_rows if slab_rows else self._empty_row(len(cfg.QTO_SLAB_TABLE_HEADERS)),
+                    list(cfg.QTO_SLAB_TABLE_WIDTHS),
+                )
             )
-        )
-        elements.append(Spacer(1, cfg.QTO_SPACER_12))
+            elements.append(Spacer(1, cfg.QTO_SPACER_12))
+        except Exception as error:
+            logger.exception("Failed to append QTO concrete section: %s", error)
+            raise
 
     def _append_masonry_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
-        elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        walls = grouped_classes.get(cfg.QTO_CLASS_WALL_STANDARD, [])
-        external_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_EXTERNAL]
-        internal_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_INTERNAL]
+        try:
+            elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_6))
+            walls = grouped_classes.get(cfg.QTO_CLASS_WALL_STANDARD, [])
+            external_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_EXTERNAL]
+            internal_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_INTERNAL]
 
-        elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_EXTERNAL_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_4))
-        masonry_external_rows = self._aggregate_masonry_rows(external_walls, cfg.QTO_ITEM_PREFIX_MASONRY, start_index=1)
-        elements.append(
-            self._build_table(
-                list(cfg.QTO_MASONRY_TABLE_HEADERS),
-                masonry_external_rows if masonry_external_rows else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
-                list(cfg.QTO_MASONRY_TABLE_WIDTHS),
+            elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_EXTERNAL_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_4))
+            masonry_external_rows = self._aggregate_masonry_rows(external_walls, cfg.QTO_ITEM_PREFIX_MASONRY, start_index=1)
+            elements.append(
+                self._build_table(
+                    list(cfg.QTO_MASONRY_TABLE_HEADERS),
+                    masonry_external_rows if masonry_external_rows else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
+                    list(cfg.QTO_MASONRY_TABLE_WIDTHS),
+                )
             )
-        )
-        elements.append(Spacer(1, cfg.QTO_SPACER_8))
+            elements.append(Spacer(1, cfg.QTO_SPACER_8))
 
-        elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_INTERNAL_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_4))
-        masonry_internal_rows = self._aggregate_masonry_rows(
-            internal_walls,
-            cfg.QTO_ITEM_PREFIX_MASONRY,
-            start_index=(len(masonry_external_rows) + 1),
-        )
-        elements.append(
-            self._build_table(
-                list(cfg.QTO_MASONRY_TABLE_HEADERS),
-                masonry_internal_rows if masonry_internal_rows else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
-                list(cfg.QTO_MASONRY_TABLE_WIDTHS),
+            elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_INTERNAL_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_4))
+            masonry_internal_rows = self._aggregate_masonry_rows(
+                internal_walls,
+                cfg.QTO_ITEM_PREFIX_MASONRY,
+                start_index=(len(masonry_external_rows) + 1),
             )
-        )
-        elements.append(Spacer(1, cfg.QTO_SPACER_12))
+            elements.append(
+                self._build_table(
+                    list(cfg.QTO_MASONRY_TABLE_HEADERS),
+                    masonry_internal_rows if masonry_internal_rows else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
+                    list(cfg.QTO_MASONRY_TABLE_WIDTHS),
+                )
+            )
+            elements.append(Spacer(1, cfg.QTO_SPACER_12))
+        except Exception as error:
+            logger.exception("Failed to append QTO masonry section: %s", error)
+            raise
 
     def _append_railing_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
-        elements.append(Paragraph(cfg.QTO_SECTION_RAILING_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_6))
-        elements.append(Paragraph(cfg.QTO_SECTION_RAILING_GLASS_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
-        elements.append(Spacer(1, cfg.QTO_SPACER_4))
-        railing_rows = self._aggregate_railing_rows(grouped_classes.get(cfg.QTO_CLASS_RAILING, []), cfg.QTO_ITEM_PREFIX_RAILING)
-        elements.append(
-            self._build_table(
-                list(cfg.QTO_RAILING_TABLE_HEADERS),
-                railing_rows if railing_rows else self._empty_row(len(cfg.QTO_RAILING_TABLE_HEADERS)),
-                list(cfg.QTO_RAILING_TABLE_WIDTHS),
+        try:
+            elements.append(Paragraph(cfg.QTO_SECTION_RAILING_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_6))
+            elements.append(Paragraph(cfg.QTO_SECTION_RAILING_GLASS_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Spacer(1, cfg.QTO_SPACER_4))
+            railing_rows = self._aggregate_railing_rows(grouped_classes.get(cfg.QTO_CLASS_RAILING, []), cfg.QTO_ITEM_PREFIX_RAILING)
+            elements.append(
+                self._build_table(
+                    list(cfg.QTO_RAILING_TABLE_HEADERS),
+                    railing_rows if railing_rows else self._empty_row(len(cfg.QTO_RAILING_TABLE_HEADERS)),
+                    list(cfg.QTO_RAILING_TABLE_WIDTHS),
+                )
             )
-        )
+        except Exception as error:
+            logger.exception("Failed to append QTO railing section: %s", error)
+            raise
 
     def generate_pdf_report(self, data: list) -> bytes:
         buffer = BytesIO()
