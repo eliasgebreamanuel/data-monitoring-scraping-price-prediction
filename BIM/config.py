@@ -80,15 +80,12 @@ class Config:
     QTO_CLASS_BEAM = "IfcBeam"
 
     QTO_SECTION_CONCRETE_TITLE = "1. Concrete works"
-    QTO_SECTION_CONCRETE_DESC = "This section includes reinforced concrete structural elements extracted from the model."
     QTO_SECTION_CONCRETE_COLUMN_TITLE = "1.1 Column"
     QTO_SECTION_CONCRETE_SLAB_TITLE = "1.2 Slab"
     QTO_SECTION_MASONRY_TITLE = "2. Masonry works"
-    QTO_SECTION_MASONRY_DESC = "This section includes masonry wall elements extracted from the model."
     QTO_SECTION_MASONRY_EXTERNAL_TITLE = "2.1 External"
     QTO_SECTION_MASONRY_INTERNAL_TITLE = "2.2 Internal"
     QTO_SECTION_RAILING_TITLE = "3. Railing works"
-    QTO_SECTION_RAILING_DESC = "This section includes Railing elements extracted from the model."
     QTO_SECTION_RAILING_GLASS_TITLE = "3.1 Glass railing"
 
     QTO_ITEM_PREFIX_COLUMN = "1.1"
@@ -97,7 +94,7 @@ class Config:
     QTO_ITEM_PREFIX_RAILING = "3.1"
 
     QTO_SPACER_4 = 4
-    QTO_SPACER_6 = 6
+    QTO_SPACER_6 = 2
     QTO_SPACER_8 = 8
     QTO_SPACER_10 = 10
     QTO_SPACER_12 = 12
@@ -106,41 +103,41 @@ class Config:
         "Item No",
         "Type",
         "Count",
-        "Width (mm)",
-        "Depth (mm)",
+        "Width (m)",
+        "Depth (m)",
+        "Height (m)",
         "Net volume (m3)",
         "Total Net Volume (m3)",
     )
-    QTO_COLUMN_TABLE_WIDTHS = (50, 120, 45, 60, 60, 100, 110)
+    QTO_COLUMN_TABLE_WIDTHS = (45, 150, 40, 55, 55, 55, 85, 110)
 
     QTO_SLAB_TABLE_HEADERS = (
         "Item No",
         "Type",
         "Count",
-        "Thickness(cm)",
+        "Thickness(m)",
         "Net Area(m2)",
         "Net Volume(m3)",
         "Total Net Volume(m3)",
     )
-    QTO_SLAB_TABLE_WIDTHS = (50, 120, 45, 60, 60, 100, 110)
+    QTO_SLAB_TABLE_WIDTHS = (50, 100, 45, 80, 60, 90, 110)
 
     QTO_MASONRY_TABLE_HEADERS = (
         "Item No",
         "Type",
-        "Count",
         "Thickness(cm)",
         "Net Area(m2)",
     )
-    QTO_MASONRY_TABLE_WIDTHS = (55, 175, 45, 70, 100)
+    QTO_MASONRY_TABLE_WIDTHS = (55, 190, 80, 120)
 
     QTO_RAILING_TABLE_HEADERS = (
         "Item No",
         "Type",
         "Count",
-        "Height",
-        "Length",
+        "Height (cm)",
+        "Length (m)",
     )
-    QTO_RAILING_TABLE_WIDTHS = (55, 195, 45, 75, 90)
+    QTO_RAILING_TABLE_WIDTHS = (55, 185, 45, 85, 90)
 
     QTO_MASONRY_INTERNAL_TOKENS = ("ar_int", "_int_", "interior")
     QTO_MASONRY_EXTERNAL_TOKENS = ("ar_ext", "_ext_", "exterior")
@@ -182,6 +179,10 @@ class Config:
         "OuterSurfaceArea",
         "Perimeter",
     )
+
+    # Source model length values are converted to meters for report display/quantities.
+    # Use 0.01 when source length is centimeters, 0.001 for millimeters, 1.0 for meters.
+    QTO_LENGTH_TO_METER_FACTOR = 0.01
 
     QTO_NUMBER_DECIMALS = 2
 
@@ -270,7 +271,7 @@ class Config:
     BOQ_SECTION_RAILING_UNIT = "m"
     BOQ_SECTION_RAILING_DESC_DEFAULT = "Railing work"
 
-    BOQ_SUMMARY_TITLE = "Total carried to Summary"
+    
     BOQ_TABLE_HEADERS = ("Item No", "Description", "Unit", "QTY", "Rate", "Amount")
     BOQ_TABLE_COL_WIDTHS = (50, 300, 55, 50, 50, 50)
     BOQ_TABLE_REPEAT_ROWS = 1
