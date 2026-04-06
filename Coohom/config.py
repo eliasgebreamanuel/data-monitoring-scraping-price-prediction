@@ -51,6 +51,7 @@ HTTP_PATH_ENTERPRISE_REGISTER = "/global/i18n-user/enterprise-register"
 HTTP_PATH_GLOBAL_DESIGN = "/global/design"
 HTTP_PATH_GLOBAL_DESIGN_BASIC_SUFFIX = "/basic"
 HTTP_PATH_GLOBAL_DESIGN_BASIC_V2_SUFFIX = "/basic/v2"
+HTTP_PATH_GLOBAL_DESIGN_ITEM_SUFFIX = "/item"
 HTTP_PATH_GLOBAL_FLOORPLAN = "/global/floorplan"
 HTTP_PATH_GLOBAL_FLOORPLAN_BASIC_SUFFIX = "/basic"
 HTTP_PATH_OPENAPI_FLOORPLAN_V2 = "/v2/floorplan"
@@ -61,6 +62,13 @@ HTTP_PATH_GLOBAL_DESIGN_LIST = "/global/design/list"
 HTTP_PATH_SAAS_OPENAPI_DESIGN_V2 = "/api/saas/openapi/v2/design"
 HTTP_PATH_SAAS_OPENAPI_DESIGN_BASIC_SUFFIX = "/basic"
 HTTP_PATH_SAAS_OPENAPI_DESIGN_LIST = "/api/saas/openapi/v2/design/list"
+
+# Bill of Materials (SaaS Open API on ``www`` — see Coohom API reference: BOM Initialization / Furniture Detail).
+HTTP_PATH_BOM_LISTING_INIT = "/api/saas/openapi/listing/init"
+HTTP_PATH_BOM_LISTING_ROOT = "/api/saas/openapi/listing"
+HTTP_PATH_BOM_SOFT_OUTFIT_DETAIL_SUFFIX = "/soft/outfit/detail"
+HTTP_PATH_BOM_LISTING_STATE_SUFFIX = "/state"
+HTTP_PATH_BOM_LISTING_SYNC_SUFFIX = "/sync"
 
 # --- Getter path overrides (env ``COOHOM_PATH_*``) ---
 

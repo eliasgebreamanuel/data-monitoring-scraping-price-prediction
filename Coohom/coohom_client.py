@@ -77,6 +77,77 @@ def _saas_openapi_sign_style() -> str:
     return "i18n" if v in ("i18n", "global_i18n") else "open_platform"
 
 
+def _bom_saas_sign_options() -> tuple[str, FrozenSet[str] | None]:
+    """
+    Signing for BOM SaaS (``www.coohom.com/api/saas/openapi/...``).
+
+    Defaults to **i18n** (``MD5(secret+appkey+timestamp)``) — same style as many **api.coohom.com**
+    Postman requests; ``appuid`` may still appear in the query but is not part of that sign string.
+
+    ``COOHOM_BOM_SIGN_METHOD`` (optional):
+    - ``i18n`` — explicit i18n (default when unset).
+    - ``i18n_appuid`` — ``MD5(secret+appkey+appuid+timestamp)`` (needs ``COOHOM_APP_UID``).
+    - ``open_platform`` — sorted query params + secret (all params including ``appuid``).
+    - ``exclude_appuid`` / ``open_platform_exclude_appuid`` — open_platform but omit ``appuid`` from sign.
+    """
+    load_env()
+    raw = os.environ.get("COOHOM_BOM_SIGN_METHOD", "")
+    v = raw.strip().lower()
+    if not v:
+        return "i18n", None
+
+    result: tuple[str, FrozenSet[str] | None]
+    if v in ("i18n", "global_i18n"):
+        result = ("i18n", None)
+    elif v in ("i18n_appuid", "appuid_in_sign"):
+        result = ("i18n_appuid", None)
+    elif v in ("open_platform", "all", "include_appuid"):
+        result = ("open_platform", None)
+    elif v in ("open_platform_exclude_appuid", "exclude_appuid", "no_appuid_in_sign"):
+        result = ("open_platform", frozenset({"appuid"}))
+    else:
+        logger.warning(
+            "Coohom client: COOHOM_BOM_SIGN_METHOD=%r is not recognized; "
+            "using i18n. Expected one of: i18n, global_i18n, i18n_appuid, appuid_in_sign, "
+            "open_platform, all, include_appuid, open_platform_exclude_appuid, exclude_appuid, "
+            "no_appuid_in_sign.",
+            raw.strip(),
+        )
+        return "i18n", None
+
+    logger.debug(
+        "Coohom client: COOHOM_BOM_SIGN_METHOD=%r -> sign_style=%r open_platform_sign_exclude=%r",
+        raw.strip(),
+        result[0],
+        result[1],
+    )
+    return result
+
+
+def _bom_saas_appuid_param() -> dict[str, str]:
+    """Open Platform SaaS BOM calls typically need ``appuid`` in the query for signing (see project list)."""
+    load_env()
+    uid = os.environ.get("COOHOM_APP_UID", "").strip()
+    return {"appuid": uid} if uid else {}
+
+
+def _log_bom_saas_sign_resolution(
+    operation: str,
+    appuid_query: Mapping[str, str],
+    style: str,
+    excl: FrozenSet[str] | None,
+) -> None:
+    """Log resolved BOM signing context (no raw ``appuid`` value)."""
+    logger.debug(
+        "Coohom client: %s BOM sign resolution appuid_in_query=%s sign_style=%r "
+        "open_platform_sign_exclude=%r",
+        operation,
+        bool(appuid_query.get("appuid")),
+        style,
+        sorted(excl) if excl else None,
+    )
+
+
 def _global_design_list_request_sign_options() -> tuple[str, FrozenSet[str] | None]:
     """
     How to sign ``GET /global/design/list``. Env ``COOHOM_GLOBAL_DESIGN_LIST_SIGN``:
@@ -211,6 +282,15 @@ def _sign_i18n(secret: str, appkey: str, timestamp_ms: str) -> str:
 def _sign_i18n_with_appuid(secret: str, appkey: str, appuid: str, timestamp_ms: str) -> str:
     """IFC import / some global POSTs: MD5(secret + appkey + appuid + timestamp)."""
     return hashlib.md5(f"{secret}{appkey}{appuid}{timestamp_ms}".encode("utf-8")).hexdigest()
+
+
+def _require_non_empty_id(context: str, value: str) -> str:
+    """Strip a path/query id; log and raise if empty."""
+    s = str(value).strip()
+    if not s:
+        logger.warning("Coohom client: %s called with empty id", context)
+        raise CoohomConfigError(f"{context} requires a non-empty id.")
+    return s
 
 
 @dataclass
@@ -503,6 +583,72 @@ class CoohomClient:
             sign_style="i18n",
         )
 
+    def get_global_design_items(
+        self,
+        design_id: str,
+        *,
+        start: int = 0,
+        num: int = 10,
+        appuid: str | None = None,
+    ) -> CoohomResponse:
+        """
+        GET ``/global/design/{designId}/item`` on ``api.coohom.com`` (Postman **Obtain BOM from project**).
+
+        Pagination: ``start`` (offset), ``num`` (page size). Uses ``i18n`` signing
+        (``MD5(secret+appkey+timestamp)``). Optional ``appuid`` when your contract requires it.
+
+        Raises :class:`CoohomConfigError` if ``design_id`` is empty or ``start`` / ``num`` are invalid.
+        """
+        did = str(design_id).strip()
+        if not did:
+            logger.warning("Coohom client: get_global_design_items called with empty design_id")
+            raise CoohomConfigError("get_global_design_items requires a non-empty design_id.")
+        try:
+            start_i = int(start)
+            num_i = int(num)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Coohom client: get_global_design_items invalid start/num types start=%r num=%r",
+                start,
+                num,
+            )
+            raise CoohomConfigError(
+                "get_global_design_items: start and num must be integers."
+            ) from None
+        if start_i < 0:
+            logger.warning(
+                "Coohom client: get_global_design_items start must be >= 0, got %r",
+                start_i,
+            )
+            raise CoohomConfigError(f"get_global_design_items: start must be >= 0, got {start_i!r}.")
+        if num_i < 1:
+            logger.warning(
+                "Coohom client: get_global_design_items num must be >= 1, got %r",
+                num_i,
+            )
+            raise CoohomConfigError(f"get_global_design_items: num must be >= 1, got {num_i!r}.")
+
+        with_appuid = bool(appuid and str(appuid).strip())
+        logger.info(
+            "Coohom client: get_global_design_items design_id=%r start=%s num=%s with_appuid=%s",
+            did,
+            start_i,
+            num_i,
+            with_appuid,
+        )
+        logger.debug("Coohom client: get_global_design_items building request for design_id=%r", did)
+        safe = urllib.parse.quote(did, safe="")
+        path = f"{_coohom_cfg.HTTP_PATH_GLOBAL_DESIGN}/{safe}{_coohom_cfg.HTTP_PATH_GLOBAL_DESIGN_ITEM_SUFFIX}"
+        params: dict[str, Any] = {"start": start_i, "num": num_i}
+        if with_appuid:
+            params["appuid"] = str(appuid).strip()
+        return self.get(
+            path,
+            params=params,
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
     def get_global_floorplan_basic(
         self,
         plan_id: str,
@@ -675,4 +821,134 @@ class CoohomClient:
             params=merged,
             api_base=_saas_openapi_base(),
             sign_style=_saas_openapi_sign_style(),
+        )
+
+    def bom_listing_init(self, design_id: str) -> CoohomResponse:
+        """
+        BOM initialization — ``GET /api/saas/openapi/listing/init?design_id=...``.
+
+        On success, envelope ``d`` is the listing id string for :meth:`bom_furniture_detail`
+        and related BOM calls (Coohom Open API docs).
+
+        Sends ``appuid`` from ``COOHOM_APP_UID`` when set (often required by the API even when
+        signing uses **i18n**). If ``sign error`` persists, try ``COOHOM_BOM_SIGN_METHOD=open_platform``
+        or ``exclude_appuid`` / ``i18n_appuid`` per your Coohom contract.
+
+        Raises :class:`CoohomConfigError` if ``design_id`` is empty.
+        """
+        did = _require_non_empty_id("bom_listing_init", design_id)
+        load_env()
+        logger.info("Coohom client: bom_listing_init design_id=%r", did)
+        raw_init = os.environ.get("COOHOM_PATH_BOM_LISTING_INIT", "").strip()
+        path = raw_init or _coohom_cfg.HTTP_PATH_BOM_LISTING_INIT
+        if raw_init:
+            logger.debug(
+                "Coohom client: bom_listing_init path from COOHOM_PATH_BOM_LISTING_INIT=%r",
+                path,
+            )
+        else:
+            logger.debug(
+                "Coohom client: bom_listing_init path default %r",
+                path,
+            )
+        extra = _bom_saas_appuid_param()
+        params: dict[str, str] = {"design_id": did, **extra}
+        style, excl = _bom_saas_sign_options()
+        _log_bom_saas_sign_resolution("bom_listing_init", extra, style, excl)
+        return self.get(
+            path,
+            params=params,
+            api_base=_saas_openapi_base(),
+            sign_style=style,
+            open_platform_sign_exclude=excl,
+        )
+
+    def bom_listing_state(self, listing_id: str) -> CoohomResponse:
+        """
+        BOM state — ``GET .../listing/{listingId}/state`` (``d``: 2 processing, 3 done, 4 failed).
+
+        Raises :class:`CoohomConfigError` if ``listing_id`` is empty.
+        """
+        lid = _require_non_empty_id("bom_listing_state", listing_id)
+        logger.info("Coohom client: bom_listing_state listing_id=%r", lid)
+        logger.debug("Coohom client: bom_listing_state building request path")
+        safe = urllib.parse.quote(lid, safe="")
+        path = f"{_coohom_cfg.HTTP_PATH_BOM_LISTING_ROOT}/{safe}{_coohom_cfg.HTTP_PATH_BOM_LISTING_STATE_SUFFIX}"
+        extra = _bom_saas_appuid_param()
+        style, excl = _bom_saas_sign_options()
+        _log_bom_saas_sign_resolution("bom_listing_state", extra, style, excl)
+        return self.get(
+            path,
+            params=extra if extra else None,
+            api_base=_saas_openapi_base(),
+            sign_style=style,
+            open_platform_sign_exclude=excl,
+        )
+
+    def bom_listing_sync(self, listing_id: str) -> CoohomResponse:
+        """
+        BOM synchronization — ``POST .../listing/{listingId}/sync``.
+
+        Raises :class:`CoohomConfigError` if ``listing_id`` is empty.
+        """
+        lid = _require_non_empty_id("bom_listing_sync", listing_id)
+        logger.info("Coohom client: bom_listing_sync listing_id=%r", lid)
+        logger.debug("Coohom client: bom_listing_sync building request path")
+        safe = urllib.parse.quote(lid, safe="")
+        path = f"{_coohom_cfg.HTTP_PATH_BOM_LISTING_ROOT}/{safe}{_coohom_cfg.HTTP_PATH_BOM_LISTING_SYNC_SUFFIX}"
+        extra = _bom_saas_appuid_param()
+        style, excl = _bom_saas_sign_options()
+        _log_bom_saas_sign_resolution("bom_listing_sync", extra, style, excl)
+        return self.post(
+            path,
+            params=extra if extra else None,
+            api_base=_saas_openapi_base(),
+            sign_style=style,
+            open_platform_sign_exclude=excl,
+        )
+
+    def bom_furniture_detail(self, listing_id: str) -> CoohomResponse:
+        """
+        BOM furniture (soft outfit) detail — ``GET .../listing/{listingId}/soft/outfit/detail``.
+
+        Override path with ``COOHOM_PATH_BOM_FURNITURE_DETAIL`` (placeholders ``{listing_id}``, ``{listingId}``).
+
+        Raises :class:`CoohomConfigError` if ``listing_id`` is empty, or the path template uses
+        other placeholders (``KeyError`` from :meth:`str.format` is wrapped).
+        """
+        lid = _require_non_empty_id("bom_furniture_detail", listing_id)
+        load_env()
+        logger.info("Coohom client: bom_furniture_detail listing_id=%r", lid)
+        logger.debug("Coohom client: bom_furniture_detail resolving path template")
+        tmpl = os.environ.get("COOHOM_PATH_BOM_FURNITURE_DETAIL", "").strip()
+        if tmpl:
+            try:
+                path = tmpl.format(listing_id=lid, listingId=lid)
+            except KeyError as exc:
+                logger.warning(
+                    "Coohom client: bom_furniture_detail invalid "
+                    "COOHOM_PATH_BOM_FURNITURE_DETAIL placeholder: %s",
+                    exc,
+                )
+                raise CoohomConfigError(
+                    "COOHOM_PATH_BOM_FURNITURE_DETAIL may only use "
+                    "{listing_id} and {listingId} placeholders."
+                ) from exc
+            logger.debug("Coohom client: bom_furniture_detail using custom path template")
+        else:
+            safe = urllib.parse.quote(lid, safe="")
+            path = (
+                f"{_coohom_cfg.HTTP_PATH_BOM_LISTING_ROOT}/{safe}"
+                f"{_coohom_cfg.HTTP_PATH_BOM_SOFT_OUTFIT_DETAIL_SUFFIX}"
+            )
+            logger.debug("Coohom client: bom_furniture_detail using default listing detail path")
+        extra = _bom_saas_appuid_param()
+        style, excl = _bom_saas_sign_options()
+        _log_bom_saas_sign_resolution("bom_furniture_detail", extra, style, excl)
+        return self.get(
+            path,
+            params=extra if extra else None,
+            api_base=_saas_openapi_base(),
+            sign_style=style,
+            open_platform_sign_exclude=excl,
         )

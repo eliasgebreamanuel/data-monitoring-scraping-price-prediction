@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -321,6 +322,32 @@ def test_get_global_design_basic_no_appuid_in_query(mock_urlopen: MagicMock) -> 
 
 
 @patch("coohom_client.urllib.request.urlopen")
+def test_get_global_design_items_path_and_pagination(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.get_global_design_items("3FO3BA", start=0, num=10)
+    req = mock_urlopen.call_args[0][0]
+    assert "https://api.coohom.com/global/design/3FO3BA/item" in req.full_url.replace("%2F", "/")
+    assert "start=0" in req.full_url
+    assert "num=10" in req.full_url
+
+
+def test_get_global_design_items_empty_design_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty design_id"):
+        client.get_global_design_items("   ")
+
+
+def test_get_global_design_items_invalid_pagination_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="num must be >= 1"):
+        client.get_global_design_items("id-1", num=0)
+    with pytest.raises(cc.CoohomConfigError, match="start must be >= 0"):
+        client.get_global_design_items("id-1", start=-1, num=1)
+
+
+@patch("coohom_client.urllib.request.urlopen")
 def test_get_global_floorplan_basic_path(mock_urlopen: MagicMock) -> None:
     mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
     client = cc.CoohomClient(_sample_key_secret_config())
@@ -340,3 +367,148 @@ def test_get_floorplan_basic_v2_uses_openapi_kujiale_and_level(mock_urlopen: Mag
     assert req.full_url.startswith("https://openapi.kujiale.com/v2/floorplan/p-2/basic/v2?")
     assert "level=1" in req.full_url
     assert "appkey=kid" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_bom_listing_init_uses_design_id_query(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0","d":"LIST-1"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        r = client.bom_listing_init("DES-42")
+    assert r.data == "LIST-1"
+    req = mock_urlopen.call_args[0][0]
+    assert "/api/saas/openapi/listing/init" in req.full_url
+    assert "design_id=DES-42" in req.full_url
+
+
+def test_bom_listing_init_empty_design_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_listing_init("   ")
+
+
+def test_bom_listing_methods_empty_listing_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_listing_state("")
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_listing_sync("  ")
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.bom_furniture_detail("\t")
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_bom_furniture_detail_path(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.bom_furniture_detail("LID-9")
+    req = mock_urlopen.call_args[0][0]
+    assert "/api/saas/openapi/listing/LID-9/soft/outfit/detail" in req.full_url.replace("%2F", "/")
+
+
+def test_bom_furniture_detail_invalid_path_template_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch.dict(
+        os.environ,
+        {"COOHOM_PATH_BOM_FURNITURE_DETAIL": "/api/x/{wrong_placeholder}/detail"},
+        clear=False,
+    ):
+        with pytest.raises(cc.CoohomConfigError, match="listing_id"):
+            client.bom_furniture_detail("LID-1")
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_bom_listing_sync_post(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.bom_listing_sync("LID-9")
+    req = mock_urlopen.call_args[0][0]
+    assert req.method == "POST"
+    assert "/api/saas/openapi/listing/LID-9/sync" in req.full_url.replace("%2F", "/")
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_put_team_project_tag_put_method_and_path(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.put_team_project_tag("u-1", "tag-2", "plan-3")
+    req = mock_urlopen.call_args[0][0]
+    assert req.method == "PUT"
+    assert req.full_url.startswith("https://api.coohom.com/")
+    assert "global/i18n-design/team-projects/project-tag-relation" in req.full_url
+    assert "appuid=u-1" in req.full_url
+    assert "tag_id=tag-2" in req.full_url
+    assert "plan_id=plan-3" in req.full_url
+    assert "sign=" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_enterprise_register_post_json_and_appuid_query(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    payload = {"name": "n", "email": "e@x", "password": "p", "roleId": "1"}
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.enterprise_register("new-user-uid", payload)
+    req = mock_urlopen.call_args[0][0]
+    assert req.method == "POST"
+    assert "global/i18n-user/enterprise-register" in req.full_url
+    assert "appuid=new-user-uid" in req.full_url
+    assert req.data == json.dumps(payload).encode()
+    assert req.get_header("Content-type") == "application/json"
+    assert "sign=" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_ifc_import_submit_post_ifc_url(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.ifc_import_submit("uid-ifc", "https://example.com/f.ifc")
+    req = mock_urlopen.call_args[0][0]
+    assert req.method == "POST"
+    assert "/global/ifc-import" in req.full_url
+    assert "appuid=uid-ifc" in req.full_url
+    assert req.data == json.dumps({"ifcUrl": "https://example.com/f.ifc"}).encode()
+    assert "sign=" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_ifc_import_status_get_task_id_and_extra_params(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.ifc_import_status("uid-ifc", "task-99", extra_params={"foo": "bar"})
+    req = mock_urlopen.call_args[0][0]
+    assert req.method == "GET"
+    assert "/global/ifc-import/status" in req.full_url
+    assert "appuid=uid-ifc" in req.full_url
+    assert "task_id=task-99" in req.full_url
+    assert "foo=bar" in req.full_url
+    assert "sign=" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_bom_listing_state_get_path(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.bom_listing_state("LID-STATE-1")
+    req = mock_urlopen.call_args[0][0]
+    assert req.method == "GET"
+    assert "/api/saas/openapi/listing/LID-STATE-1/state" in req.full_url.replace("%2F", "/")
+    assert "sign=" in req.full_url
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_put_without_body_uses_put_method(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.put("/api/custom", params={"x": "y"})
+    req = mock_urlopen.call_args[0][0]
+    assert req.method == "PUT"
+    assert "x=y" in req.full_url
+    assert req.data is None
