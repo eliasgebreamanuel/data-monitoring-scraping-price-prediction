@@ -595,7 +595,8 @@ class CoohomClient:
         GET ``/global/design/{designId}/item`` on ``api.coohom.com`` (Postman **Obtain BOM from project**).
 
         Pagination: ``start`` (offset), ``num`` (page size). Uses ``i18n`` signing
-        (``MD5(secret+appkey+timestamp)``). Optional ``appuid`` when your contract requires it.
+        (``MD5(secret+appkey+timestamp)``). Optional ``appuid`` when your contract requires it
+        (omitting it matches many Postman setups for this route).
 
         Raises :class:`CoohomConfigError` if ``design_id`` is empty or ``start`` / ``num`` are invalid.
         """
