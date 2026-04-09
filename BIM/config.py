@@ -26,6 +26,18 @@ class Config:
     })
     IFC_PHASES = ["CD","SD","DD","TD","IFC","CON","AB","RM"]
     
+    # Phase code to full meaning mapping
+    PHASE_MEANING_MAPPING = {
+        "CD": "Conceptual Design",
+        "SD": "Schematic Design",
+        "DD": "Design Development",
+        "TD": "Technical Design",
+        "IFC": "IFC Phase",
+        "CON": "Construction",
+        "AB": "As Built",
+        "RM": "Renovation/Maintenance",
+    }
+    
     IFC_DISCIPLINES = ["AR","ST","ME","EL","PL","ID"]
 
     IFC_ELEMENTS_DIMENSION_MAPPING = {
@@ -345,6 +357,13 @@ class Config:
     QA_CATEGORY_CATEGORIZATION = "categorization_qa_checks"
     QA_CATEGORY_GEOMETRY_DIMENSIONALITY = "geometry_dimensionality_qa_checks"
 
+    QA_TASK_RESPONSE_TASK_ID_KEY = "task_id"
+    QA_TASK_RESPONSE_NAME_KEY = "name"
+    QA_TASK_RESPONSE_STATUS_KEY = "status"
+    QA_TASK_RESPONSE_MESSAGE_KEY = "message"
+    QA_TASK_STATUS_ERROR = "error"
+    QA_TASK_INVALID_RESPONSE_MESSAGE = "Invalid response type"
+
     # QA colors (set once, use throughout)
     QA_COLOR_WHITE = colors.white
     QA_COLOR_BLACK = colors.black
@@ -372,11 +391,11 @@ class Config:
 
     QA_HEADER_TITLE_X = 30
     QA_HEADER_LABEL_PROJECT_X = 30
-    QA_HEADER_LABEL_VERSION_X = 300
-    QA_HEADER_LABEL_PHASE_X = 380
-    QA_HEADER_VALUE_PROJECT_X = 92
-    QA_HEADER_VALUE_VERSION_X = 356
-    QA_HEADER_VALUE_PHASE_X = 436
+    QA_HEADER_LABEL_VERSION_X = 250
+    QA_HEADER_LABEL_PHASE_X = 350
+    QA_HEADER_VALUE_PROJECT_X = 80
+    QA_HEADER_VALUE_VERSION_X = 300
+    QA_HEADER_VALUE_PHASE_X = 400
     QA_HEADER_VALUE_FONT_SIZE = 11
 
     QA_HEADER_TITLE_TEXT = "ILS BIM MODEL QUALITY & VALIDATION REPORT"

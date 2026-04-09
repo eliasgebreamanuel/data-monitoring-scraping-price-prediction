@@ -263,7 +263,9 @@ class QAReport(Report):
         canvas.drawString(
             cfg.QA_HEADER_VALUE_PHASE_X,
             labels_y,
-            str(self.context.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)),
+            self.get_phase_meaning(
+                str(self.context.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING))
+            ),
         )
         formatted_date = datetime.now().strftime(cfg.QA_HEADER_DATE_FORMAT)
         canvas.drawRightString(
@@ -277,6 +279,9 @@ class QAReport(Report):
         ctx.setdefault(cfg.QA_CTX_PROJECT_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_VERSION_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)
+        ctx[cfg.QA_CTX_PHASE_KEY] = self.get_phase_meaning(
+            str(ctx.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING))
+        )
         return ctx
 
     def _infer_context_from_path(self, path: str) -> dict:

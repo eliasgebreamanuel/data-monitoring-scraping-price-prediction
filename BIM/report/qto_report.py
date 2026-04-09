@@ -88,17 +88,17 @@ class QTOReport(Report):
             canvas.drawString(
                 cfg.QTO_HEADER_LABEL_PROJECT_X,
                 labels_y,
-                f"{cfg.QTO_HEADER_LABEL_PROJECT_TEXT}: {self.context.get('project', '')}",
+                f"{cfg.QTO_HEADER_LABEL_PROJECT_TEXT}: {self.context.get(cfg.QTO_CONTEXT_PROJECT_KEY, '')}",
             )
             canvas.drawString(
                 cfg.QTO_HEADER_LABEL_VERSION_X,
                 labels_y,
-                f"{cfg.QTO_HEADER_LABEL_VERSION_TEXT}: {self.context.get('version', '')}",
+                f"{cfg.QTO_HEADER_LABEL_VERSION_TEXT}: {self.context.get(cfg.QTO_CONTEXT_VERSION_KEY, '')}",
             )
             canvas.drawString(
                 cfg.QTO_HEADER_LABEL_PHASE_X,
                 labels_y,
-                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.context.get('phase', '')}",
+                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.get_phase_meaning(self.context.get(cfg.QTO_CONTEXT_PHASE_KEY, ''))}",
             )
             canvas.drawRightString(
                 page_width - cfg.QTO_HEADER_LABEL_DATE_RIGHT_PADDING,
@@ -109,26 +109,59 @@ class QTOReport(Report):
             logger.exception("Failed to draw QTO report header: %s", error)
             raise
     """ build a styled table for the PDF report with given headers, rows, and column widths. """
-    def _build_table(self, headers: list[str], rows: list[list[str]], col_widths: list[int]) -> Table:
+    def _build_table(
+        self,
+        headers: list[str],
+        rows: list[list[str]],
+        col_widths: list[int],
+        header_row_indices: list[int] | None = None,
+    ) -> Table:
         try:
             table = Table(
                 [headers] + rows,
                 repeatRows=cfg.QTO_TABLE_REPEAT_ROWS,
                 colWidths=col_widths,
             )
-            table.setStyle(
-                TableStyle(
+
+            # Table coordinates:
+            # - table row index 0 is always the provided `headers` row
+            # - `rows` start at table row index 1
+            resolved_header_row_indices = header_row_indices or [0]
+            style_ops: list[tuple] = [
+                ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
+                ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
+                ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
+                ("FONTNAME", (0, 1), (-1, -1), cfg.BOQ_TABLE_BODY_FONT_NAME),
+                ("ALIGN", (0, 0), (-1, 0), "CENTER"),
+                ("ALIGN", (2, 1), (-1, -1), "CENTER"),
+            ]
+
+            # Style header rows (base header row + in-table sub-headers).
+            for header_row_index in resolved_header_row_indices:
+                style_ops.extend(
                     [
-                        ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
-                        ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
-                        ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
-                        ("FONTNAME", (0, 0), (-1, -1), self.font_name),
-                        ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
-                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
-                        ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
+                        ("BACKGROUND", (0, header_row_index), (-1, header_row_index), cfg.QA_COLOR_GREEN),
+                        ("TEXTCOLOR", (0, header_row_index), (-1, header_row_index), cfg.QA_COLOR_BLACK),
+                        ("FONTNAME", (0, header_row_index), (-1, header_row_index), self.font_name),
+                        ("ALIGN", (0, header_row_index), (-1, header_row_index), "CENTER"),
                     ]
                 )
-            )
+
+            table.setStyle(TableStyle(style_ops))
+
+            # Bold only major/minor section titles (e.g., "1.1 Column", "2.2 Internal").
+            for row_index, row in enumerate(rows, start=1):
+                desc = str(row[1]) if len(row) > 1 else ""
+                if re.match(r"^\d+\.", desc):
+                    table.setStyle(
+                        TableStyle(
+                            [
+                                ("FONTNAME", (1, row_index), (1, row_index), self.font_name),
+                            ]
+                        )
+                    )
+
             return table
         except Exception as error:
             logger.exception("Failed to build QTO table with headers=%s: %s", headers, error)
@@ -237,9 +270,9 @@ class QTOReport(Report):
         match = re.search(cfg.QTO_NAME_DIMENSIONS_REGEX, element_name or "")
         if not match:
             return cfg.QTO_EMPTY_CELL_VALUE, cfg.QTO_EMPTY_CELL_VALUE
-        width_m = self._to_float(match.group(1), 0.0) / 1000.0
-        depth_m = self._to_float(match.group(2), 0.0) / 1000.0
-        return self._fmt_number(width_m), self._fmt_number(depth_m)
+        width_mm = self._to_float(match.group(1), 0.0)
+        depth_mm = self._to_float(match.group(2), 0.0)
+        return self._fmt_number(width_mm), self._fmt_number(depth_mm)
 
     def _parse_slab_thickness_m_from_text(self, text: str) -> float:
         """Extract slab thickness in meters from text patterns such as '200mm', '20cm', or '0.2m'."""
@@ -332,14 +365,14 @@ class QTOReport(Report):
                 grouped[type_label]["height_m"],
                 self._to_meters(self._quantity(element, cfg.QTO_QUANTITY_LENGTH, 0.0)),
             )
-            grouped[type_label]["net_volume"] = self._quantity(element, cfg.QTO_QUANTITY_NET_VOLUME, 0.0)
+            grouped[type_label]["net_volume"] += self._quantity(element, cfg.QTO_QUANTITY_NET_VOLUME, 0.0)
 
         rows = []
         for index, type_label in enumerate(sorted(grouped.keys()), start=1):
             item = grouped[type_label]
             count = item["count"]
-            net_volume_value = item["net_volume"]
-            total_net_volume = net_volume_value * count
+            total_net_volume = item["net_volume"]
+            net_volume_value = total_net_volume / count if count > 0 else 0.0
             rows.append(
                 [
                     f"{cfg.QTO_ITEM_PREFIX_COLUMN}.{index}",
@@ -401,12 +434,17 @@ class QTOReport(Report):
 
         for element in walls:
             type_label = self._type_label(element)
+            wall_thickness = self._quantity(element, cfg.QTO_QUANTITY_WIDTH, 0.0)
             if type_label not in grouped:
                 grouped[type_label] = {
-                    "thickness": self._quantity(element, cfg.QTO_QUANTITY_WIDTH, 0.0),
+                    "thickness": wall_thickness,
+                    "count": 0,
                     "net_area": 0.0,
                 }
+            else:
+                grouped[type_label]["thickness"] = max(grouped[type_label]["thickness"], wall_thickness)
 
+            grouped[type_label]["count"] += 1
             side_area = self._quantity(element, cfg.QTO_QUANTITY_NET_SIDE_AREA, 0.0)
             area = self._quantity(element, cfg.QTO_QUANTITY_NET_AREA, 0.0)
             grouped[type_label]["net_area"] += side_area if side_area > 0 else area
@@ -418,6 +456,7 @@ class QTOReport(Report):
                 [
                     f"{item_prefix}.{index}",
                     type_label,
+                    str(item["count"]),
                     self._fmt_number(item["thickness"]),
                     self._fmt_number(item["net_area"]),
                 ]
@@ -429,12 +468,15 @@ class QTOReport(Report):
 
         for element in railings:
             type_label = self._type_label(element)
+            height_cm = self._property(element, cfg.QTO_PSET_RAILING_COMMON, cfg.QTO_PROPERTY_HEIGHT, 0.0)
             if type_label not in grouped:
                 grouped[type_label] = {
-                    "height_cm": self._property(element, cfg.QTO_PSET_RAILING_COMMON, cfg.QTO_PROPERTY_HEIGHT, 0.0),
+                    "height_cm": height_cm,
                     "count": 0,
                     "length_m": 0.0,
                 }
+            else:
+                grouped[type_label]["height_cm"] = max(grouped[type_label]["height_cm"], height_cm)
 
             grouped[type_label]["count"] += 1
             grouped[type_label]["length_m"] += self._to_meters(
@@ -492,7 +534,7 @@ class QTOReport(Report):
 
     def _append_masonry_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
         try:
-            elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Paragraph(f"<b>{cfg.QTO_SECTION_MASONRY_TITLE}</b>", self.styles[cfg.QA_STYLE_HEADING_2]))
             elements.append(Spacer(1, cfg.QTO_SPACER_6))
             walls = grouped_classes.get(cfg.QTO_CLASS_WALL_STANDARD, [])
             external_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_EXTERNAL]
@@ -501,10 +543,12 @@ class QTOReport(Report):
             elements.append(Paragraph(cfg.QTO_SECTION_MASONRY_EXTERNAL_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
             elements.append(Spacer(1, cfg.QTO_SPACER_4))
             masonry_external_rows = self._aggregate_masonry_rows(external_walls, cfg.QTO_ITEM_PREFIX_MASONRY, start_index=1)
+            # Legacy masonry table layout does not include Count.
+            masonry_external_rows_legacy = [[r[0], r[1], r[3], r[4]] for r in masonry_external_rows]
             elements.append(
                 self._build_table(
                     list(cfg.QTO_MASONRY_TABLE_HEADERS),
-                    masonry_external_rows if masonry_external_rows else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
+                    masonry_external_rows_legacy if masonry_external_rows_legacy else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
                     list(cfg.QTO_MASONRY_TABLE_WIDTHS),
                 )
             )
@@ -517,10 +561,11 @@ class QTOReport(Report):
                 cfg.QTO_ITEM_PREFIX_MASONRY,
                 start_index=(len(masonry_external_rows) + 1),
             )
+            masonry_internal_rows_legacy = [[r[0], r[1], r[3], r[4]] for r in masonry_internal_rows]
             elements.append(
                 self._build_table(
                     list(cfg.QTO_MASONRY_TABLE_HEADERS),
-                    masonry_internal_rows if masonry_internal_rows else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
+                    masonry_internal_rows_legacy if masonry_internal_rows_legacy else self._empty_row(len(cfg.QTO_MASONRY_TABLE_HEADERS)),
                     list(cfg.QTO_MASONRY_TABLE_WIDTHS),
                 )
             )
@@ -531,7 +576,7 @@ class QTOReport(Report):
 
     def _append_railing_section(self, elements: list, grouped_classes: dict[str, list[dict]]):
         try:
-            elements.append(Paragraph(cfg.QTO_SECTION_RAILING_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
+            elements.append(Paragraph(f"<b>{cfg.QTO_SECTION_RAILING_TITLE}</b>", self.styles[cfg.QA_STYLE_HEADING_2]))
             elements.append(Spacer(1, cfg.QTO_SPACER_6))
             elements.append(Paragraph(cfg.QTO_SECTION_RAILING_GLASS_TITLE, self.styles[cfg.QA_STYLE_HEADING_2]))
             elements.append(Spacer(1, cfg.QTO_SPACER_4))
@@ -547,6 +592,196 @@ class QTOReport(Report):
             logger.exception("Failed to append QTO railing section: %s", error)
             raise
 
+    def _build_unified_qto_table(self, grouped_classes: dict[str, list[dict]]) -> Table:
+        """
+        Render a column-only QTO table.
+        """
+        headers = [
+            "Item No",
+            "Description",
+            "Count",
+            "Width(mm)",
+            "Depth(mm)",
+            "Net volume (m3 )",
+            "Total Net volume (m3 )",
+        ]
+        # Keep relative sizing but fit the table inside the printable page width.
+        raw_col_widths = [45, 150, 55, 85, 85, 100, 150]
+        available_width = A4[0] - cfg.QA_REPORT_LEFT_MARGIN - cfg.QA_REPORT_RIGHT_MARGIN
+        raw_total_width = sum(raw_col_widths)
+
+        if raw_total_width > 0 and raw_total_width > available_width:
+            scale = available_width / raw_total_width
+            col_widths = [max(28, int(width * scale)) for width in raw_col_widths]
+            width_delta = available_width - sum(col_widths)
+            if width_delta:
+                col_widths[1] += int(width_delta)
+        else:
+            col_widths = raw_col_widths
+
+        empty_row = ["" for _ in headers]
+
+        def section_row(text: str) -> list[str]:
+            row = empty_row.copy()
+            row[1] = text
+            return row
+
+        def map_column_row(row: list[str]) -> list[str]:
+            # row: [item_no, type, count, width, depth, height_m, net_volume, total_net_volume]
+            return [
+                row[0],
+                row[1],
+                row[2],
+                row[3],
+                row[4],
+                row[6],  # Net volume
+                row[7],  # Total Net volume
+            ]
+
+        def subheader_row(values: list[str]) -> list[str]:
+            row = empty_row.copy()
+            for index, value in enumerate(values[: len(headers)]):
+                row[index] = value
+            return row
+
+        def map_slab_row(row: list[str]) -> list[str]:
+            # row: [item_no, type, count, thickness(m), net_area, net_volume, total_net_volume]
+            thickness_cm = self._fmt_number(self._to_float(row[3], 0.0) * 100.0)
+            return [
+                row[0],
+                row[1],
+                row[2],  # Count
+                thickness_cm,
+                row[4],
+                row[5],
+                row[6],  # Total Net volume
+            ]
+
+        def map_masonry_row(row: list[str]) -> list[str]:
+            # row: [item_no, type, count, thickness, net_area]
+            return [
+                row[0],
+                row[1],
+                "",  # Count
+                row[3],
+                row[4],
+                "",
+                "",
+            ]
+
+        def map_railing_row(row: list[str]) -> list[str]:
+            # row: [item_no, type, count, height_cm, length_m]
+            return [
+                row[0],
+                row[1],
+                row[2],  # Count
+                row[3],
+                row[4],
+                "",
+                "",
+            ]
+
+        columns = self._aggregate_column_rows(grouped_classes.get(cfg.QTO_CLASS_COLUMN, []))
+        slabs = self._aggregate_slab_rows(grouped_classes.get(cfg.QTO_CLASS_SLAB, []))
+        walls = grouped_classes.get(cfg.QTO_CLASS_WALL_STANDARD, [])
+        external_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_EXTERNAL]
+        internal_walls = [w for w in walls if self._masonry_bucket(w) == cfg.QTO_BUCKET_INTERNAL]
+        masonry_external_rows = self._aggregate_masonry_rows(
+            external_walls,
+            "2.1",
+            start_index=1,
+        )
+        masonry_internal_rows = self._aggregate_masonry_rows(
+            internal_walls,
+            "2.2",
+            start_index=1,
+        )
+        railings = self._aggregate_railing_rows(
+            grouped_classes.get(cfg.QTO_CLASS_RAILING, []),
+            cfg.QTO_ITEM_PREFIX_RAILING,
+        )
+
+        rows: list[list[str]] = [
+            section_row(cfg.QTO_SECTION_CONCRETE_TITLE),
+            section_row("1.1 Column"),
+        ]
+        header_row_indices: list[int] = [0]
+
+        for index, column_row in enumerate(columns, start=1):
+            mapped_row = map_column_row(column_row)
+            mapped_row[0] = f"1.1.{index}"
+            rows.append(mapped_row)
+
+        header_row_indices.append(1 + len(rows))
+        rows.append(
+            subheader_row(
+                [
+                    "Item No",
+                    "Description",
+                    "",
+                    "Thickness(cm)",
+                    "Net Area (m2)",
+                    "Net volume (m3 )",
+                    "",
+                ]
+            )
+        )
+        rows.append(section_row("1.2 Slab"))
+        for index, slab_row in enumerate(slabs, start=1):
+            mapped_row = map_slab_row(slab_row)
+            mapped_row[0] = f"1.2.{index}"
+            rows.append(mapped_row)
+
+        header_row_indices.append(1 + len(rows))
+        rows.append(
+            subheader_row(
+                [
+                    "Item No",
+                    "Description",
+                    "",
+                    "Thickness(cm)",
+                    "Net Area (m2)",
+                    "",
+                    "",
+                ]
+            )
+        )
+        rows.append(section_row(cfg.QTO_SECTION_MASONRY_TITLE))
+        rows.append(section_row("2.1 External Masonry"))
+        for index, masonry_row in enumerate(masonry_external_rows, start=1):
+            mapped_row = map_masonry_row(masonry_row)
+            mapped_row[0] = f"2.1.{index}"
+            rows.append(mapped_row)
+
+        rows.append(section_row("2.2 Internal Masonry"))
+        for index, masonry_row in enumerate(masonry_internal_rows, start=1):
+            mapped_row = map_masonry_row(masonry_row)
+            mapped_row[0] = f"2.2.{index}"
+            rows.append(mapped_row)
+
+        header_row_indices.append(1 + len(rows))
+        rows.append(
+            subheader_row(
+                [
+                    "Item No",
+                    "Description",
+                    "",
+                    "Hight(cm)",
+                    "Length (m)",
+                    "",
+                    "",
+                ]
+            )
+        )
+        rows.append(section_row(cfg.QTO_SECTION_RAILING_TITLE))
+        rows.append(section_row("3.1 Glass Railing"))
+        for index, railing_row in enumerate(railings, start=1):
+            mapped_row = map_railing_row(railing_row)
+            mapped_row[0] = f"3.1.{index}"
+            rows.append(mapped_row)
+
+        return self._build_table(headers, rows, col_widths, header_row_indices=header_row_indices)
+
     def generate_pdf_report(self, data: list) -> bytes:
         buffer = BytesIO()
         try:
@@ -560,9 +795,8 @@ class QTOReport(Report):
             logger.info("Starting QTO PDF generation for %d extracted elements.", len(data))
             grouped_classes = self._collect_class_elements(data)
             elements = []
-            self._append_concrete_section(elements, grouped_classes)
-            self._append_masonry_section(elements, grouped_classes)
-            self._append_railing_section(elements, grouped_classes)
+            elements.append(Spacer(1, cfg.QTO_SPACER_8))
+            elements.append(self._build_unified_qto_table(grouped_classes))
 
             doc = SimpleDocTemplate(
                 buffer,

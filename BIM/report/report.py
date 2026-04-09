@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from BIM.config import REPORT_FILE_PATH
+from ..config import REPORT_FILE_PATH, Config as cfg
 from ..utility.logger import get_logger
 # Logger for the report module
 logger = get_logger(__name__)
@@ -16,6 +16,15 @@ class Report(ABC):
         by all report types.
         """
         pass
+
+    def get_phase_meaning(self, phase_code: str) -> str:
+        """
+        Convert a phase code to its full meaning.
+        Returns the phase code itself if no mapping found.
+        """
+        if not phase_code:
+            return ""
+        return cfg.PHASE_MEANING_MAPPING.get(phase_code.strip(), phase_code)
 
     def write_report_to_file(self, pdf_binary: bytes) -> None:
         """

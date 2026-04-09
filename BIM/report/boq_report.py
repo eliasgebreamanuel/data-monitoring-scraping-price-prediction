@@ -1,12 +1,13 @@
 from io import BytesIO
 from datetime import datetime
 import re
+from xml.sax.saxutils import escape
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from ..config import Config as cfg
 from ..qto.extraction import build_qto_report
@@ -27,6 +28,29 @@ class BOQReport(Report):
             logger.exception("Failed to initialize BOQ sample styles: %s", error)
             raise
         self.font_name = self._register_primary_font()
+        self._init_table_paragraph_styles()
+
+    def _init_table_paragraph_styles(self) -> None:
+        normal = self.styles["Normal"]
+        self.table_header_style = normal.clone("BOQTableHeader")
+        self.table_header_style.fontName = self.font_name
+        self.table_header_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
+        self.table_header_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
+
+        self.table_body_style = normal.clone("BOQTableBody")
+        self.table_body_style.fontName = cfg.BOQ_TABLE_BODY_FONT_NAME
+        self.table_body_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
+        self.table_body_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
+
+        self.table_section_style = normal.clone("BOQTableSection")
+        self.table_section_style.fontName = self.font_name
+        self.table_section_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
+        self.table_section_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
+
+    def _cell_paragraph(self, value, style) -> Paragraph:
+        text = cfg.BOQ_EMPTY_TEMP_PATH if value is None else str(value)
+        text = escape(text).replace("\n", "<br/>")
+        return Paragraph(text, style)
 
     def _register_primary_font(self) -> str:
         try:
@@ -93,7 +117,7 @@ class BOQReport(Report):
             canvas.drawString(
                 cfg.QTO_HEADER_LABEL_PHASE_X,
                 labels_y,
-                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_PHASE_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
+                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.get_phase_meaning(self.context.get(cfg.BOQ_CONTEXT_PHASE_KEY, ''))}",
             )
             canvas.drawRightString(
                 page_width - cfg.QTO_HEADER_LABEL_DATE_RIGHT_PADDING,
@@ -287,8 +311,26 @@ class BOQReport(Report):
     def _build_table(self, rows: list[list[str]]) -> Table:
         try:
             headers = list(cfg.BOQ_TABLE_HEADERS)
+
+            wrapped_headers = [self._cell_paragraph(h, self.table_header_style) for h in headers]
+            wrapped_rows = []
+            for row in rows:
+                description = str(row[1]) if len(row) > 1 else ""
+                is_section_title = bool(
+                    re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description)
+                    or re.match(cfg.BOQ_SECTION_TITLE_MINOR_REGEX, description)
+                )
+
+                wrapped_row = []
+                for col_idx, cell in enumerate(row):
+                    if is_section_title and col_idx == 1:
+                        wrapped_row.append(self._cell_paragraph(cell, self.table_section_style))
+                    else:
+                        wrapped_row.append(self._cell_paragraph(cell, self.table_body_style))
+                wrapped_rows.append(wrapped_row)
+
             table = Table(
-                [headers] + rows,
+                [wrapped_headers] + wrapped_rows,
                 repeatRows=cfg.BOQ_TABLE_REPEAT_ROWS,
                 colWidths=list(cfg.BOQ_TABLE_COL_WIDTHS),
             )
@@ -298,8 +340,6 @@ class BOQReport(Report):
                         ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
                         ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
                         ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
-                        ("FONTNAME", (0, 0), (-1, 0), self.font_name),
-                        ("FONTNAME", (0, 1), (-1, -1), cfg.BOQ_TABLE_BODY_FONT_NAME),
                         ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
                         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
                         ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
@@ -308,15 +348,6 @@ class BOQReport(Report):
                     ]
                 )
             )
-
-            # Bold only BOQ section titles and summary carry-forward line.
-            for row_index, row in enumerate(rows, start=1):
-                description = str(row[1]) if len(row) > 1 else ""
-                if (
-                    re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description)
-                    or re.match(cfg.BOQ_SECTION_TITLE_MINOR_REGEX, description)
-                ):
-                    table.setStyle(TableStyle([("FONTNAME", (1, row_index), (1, row_index), self.font_name)]))
 
             return table
         except Exception as error:

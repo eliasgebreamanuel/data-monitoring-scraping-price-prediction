@@ -14,6 +14,7 @@ class BIMGetters:
 
     def __init__(self,model):
         self.IFC_MODEL = model
+        self._elements_cache = None
 
     def _find_element_by_id(self, element_id):
         """Return the cached element metadata for an element ID or None when not found."""
@@ -159,6 +160,9 @@ class BIMGetters:
     def list_elements_and_print_names(self):
         # [{'GlobalId': '0IWXd7w1nAwfqbehHhisTb', 'Name': 'Column Architectural-Rectangular (M):AR_RC_Column_600x400:671137', 'IFC Type': 'IfcColumn', 'Element ID': 2100, 'Tag': '671137', 'Properties': {'Pset_ColumnCommon': {'IsExternal': False, 'id': 2110, 'Reference': 'AR_RC_Column_600x400', 'Slope': 0.0}, 'BaseQuantities': {'Length': 305.0000000000309, 'CrossSectionArea': 0.12625000000000045, 'OuterSurfaceArea': 4.605500000000464, 'GrossVolume': 0.38506250000004044, 'NetVolume': 0.3850625000000401, 'id': 2106}, 'Pset_QuantityTakeOff': {'Reference': 'AR_RC_Column_600x400', 'id': 2111}, 'Pset_ReinforcementBarPitchOfColumn': {'Reference': 'AR_RC_Column_600x400', 'id': 2113}}}]
         try:
+            if self._elements_cache is not None:
+                return self._elements_cache
+
             storeys = self.get_ifc_storeys()
             if not storeys:
                 logger.warning("No IFC storeys found while listing elements.")
@@ -167,7 +171,7 @@ class BIMGetters:
             for storey in storeys:
                 elements_in_storey = self.get_elements_assigned_to_ifc_storey(storey.id())
                 elements.extend(elements_in_storey)
-
+            self._elements_cache = elements
             return elements
         except Exception:
             logger.exception("Error listing elements and printing names")
