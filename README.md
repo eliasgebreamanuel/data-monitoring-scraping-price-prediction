@@ -97,7 +97,7 @@ From `**Scraper/**`:
 
 ## Coohom (global API client)
 
-Python helpers live under `**Coohom/**` (`coohom_client.py`, `utility/getters.py`). They call `**https://api.coohom.com**` for team tags, project list, global design basic, **global design items** (`/global/design/{designId}/item`, paginated “Obtain BOM from project” style payload), **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; `**https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey); and the **SaaS Open API** on `www` for the **BOM listing** flow (init → optional sync → furniture detail), using the documented signing modes per route.
+Python helpers live under `**Coohom/**` (`coohom_client.py`, `utility/getters.py`). They call `**https://api.coohom.com**` for team tags, project list, **i18n design list** (`GET /global/i18n-design/list` — same style of paginated `result` / `count` / `totalCount` as the global design list, but signing includes `appuid`; getter `list_i18n_design_projects`, FastAPI **`GET /coohom/i18n-design/list`** on `Coohom.main:app`), global design basic, **global design items** (`/global/design/{designId}/item`, paginated “Obtain BOM from project” style payload), **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; `**https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey); and the **SaaS Open API** on `www` for the **BOM listing** flow (init → optional sync → furniture detail), using the documented signing modes per route.
 
 ### Configuration
 
@@ -134,6 +134,18 @@ If `**COOHOM_APP_UID**` in `.env` is already registered, you can omit `appuid=`:
 
 ```bash
 PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_projects; import json; print(json.dumps(list_user_design_projects(), indent=2, default=str))"
+```
+
+**I18n design list** (`GET /global/i18n-design/list` — Postman-style sign with `appuid`; optional query `start`, `num` on the HTTP API):
+
+```bash
+PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_i18n_design_projects; import json; print(json.dumps(list_i18n_design_projects(extra_params={'start': 0, 'num': 50}), indent=2, default=str))"
+```
+
+**Coohom FastAPI** (OpenAPI at `/docs`; includes **Get Project Designs** → `/coohom/i18n-design/list`):
+
+```bash
+uvicorn Coohom.main:app --reload --host 0.0.0.0 --port 8001
 ```
 
 **Team project tags** (folders):

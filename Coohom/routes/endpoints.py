@@ -30,6 +30,28 @@ def _run(route_path: str, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@router.get(
+    "/i18n-design/list",
+    summary="Get Project Designs",
+)
+async def list_i18n_design_projects(
+    start: int = Query(0, ge=0, description="Pagination offset (Postman `start`)."),
+    num: int = Query(
+        20,
+        ge=1,
+        le=50,
+        description="Page size",
+    ),
+):
+    """Global API: List projects (``/global/i18n-design/list``). Sign includes ``appuid``; use ``COOHOM_APP_UID`` from ``Coohom/.env``."""
+    return _run(
+        f"{router.prefix}/i18n-design/list",
+        getters.list_i18n_design_projects,
+        None,
+        extra_params={"start": start, "num": num},
+    )
+
+
 @router.get("/design/basic")
 async def get_project_basic_info(
     design_id: str = Query(

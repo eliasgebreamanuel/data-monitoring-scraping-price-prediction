@@ -146,6 +146,89 @@ def list_user_design_projects(
     return _unwrap(_client(client).list_global_design_projects(uid, params=extra_params))
 
 
+def list_i18n_design_projects(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    List designs via ``GET /global/i18n-design/list`` (``api.coohom.com``).
+
+    Signing matches Postman **i18n-design list**: ``MD5(secret+appkey+appuid+timestamp)``.
+    Pass ``appuid`` or set ``COOHOM_APP_UID``. Pagination: ``extra_params`` may include ``start``, ``num`` (max 50).
+    """
+    used_param = bool(appuid is not None and str(appuid).strip())
+    if not used_param:
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    if not uid:
+        logger.warning(
+            "Coohom getter: list_i18n_design_projects missing appuid and COOHOM_APP_UID",
+        )
+        _raise_getter(
+            "Provide appuid or set COOHOM_APP_UID in the environment.",
+            None,
+        )
+
+    ep = dict(extra_params) if extra_params else {}
+    logger.info(
+        "Coohom getter: list_i18n_design_projects begin appuid_len=%s appuid_from=%s extra_keys=%s",
+        len(uid),
+        "parameter" if used_param else "environment",
+        sorted(ep.keys()),
+    )
+    logger.debug(
+        "Coohom getter: list_i18n_design_projects pagination raw start=%r num=%r other=%s",
+        ep.get("start", "(default)"),
+        ep.get("num", "(default)"),
+        {k: ep[k] for k in ep if k not in ("start", "num")},
+    )
+
+    c = _client(client)
+    logger.debug(
+        "Coohom getter: list_i18n_design_projects invoking client.list_global_i18n_design_projects",
+    )
+    resp = c.list_global_i18n_design_projects(uid, params=ep if ep else None)
+    logger.debug(
+        "Coohom getter: list_i18n_design_projects raw HTTP status=%s envelope_c=%r envelope_m=%r",
+        resp.status_code,
+        resp.raw.get("c"),
+        (resp.raw.get("m") if resp.raw.get("m") is not None else "")[:500],
+    )
+
+    data = _unwrap(resp)
+    logger.debug(
+        "Coohom getter: list_i18n_design_projects after_unwrap d_is_dict=%s",
+        isinstance(data, dict),
+    )
+    if isinstance(data, dict):
+        result = data.get("result")
+        n_results = len(result) if isinstance(result, list) else None
+        if result is not None and not isinstance(result, list):
+            logger.warning(
+                "Coohom getter: list_i18n_design_projects d['result'] is not a list (type=%s)",
+                type(result).__name__,
+            )
+        logger.info(
+            "Coohom getter: list_i18n_design_projects OK count=%r hasMore=%r totalCount=%r result_len=%s",
+            data.get("count"),
+            data.get("hasMore"),
+            data.get("totalCount"),
+            n_results,
+        )
+        logger.debug(
+            "Coohom getter: list_i18n_design_projects response d keys=%s",
+            list(data.keys())[:30],
+        )
+    else:
+        logger.info(
+            "Coohom getter: list_i18n_design_projects OK d type=%s",
+            type(data).__name__,
+        )
+    return data
+
+
 def enterprise_register_user(
     register_appuid: str,
     payload: Mapping[str, Any],

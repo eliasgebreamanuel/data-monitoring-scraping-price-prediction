@@ -776,6 +776,69 @@ class CoohomClient:
             open_platform_sign_exclude=excl,
         )
 
+    def list_global_i18n_design_projects(
+        self,
+        appuid: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+    ) -> CoohomResponse:
+        """
+        Global API — paginated design list (``GET /global/i18n-design/list`` on ``api.coohom.com``).
+
+        Postman **i18n-design list**: ``sign`` = ``MD5(secret+appkey+appuid+timestamp)`` (``i18n_appuid``).
+        Override path with ``COOHOM_PATH_GLOBAL_I18N_DESIGN_LIST``. Query: ``appuid``, ``start``, ``num``
+        (``num`` clamped to 1–50; defaults ``start=0``, ``num=20``).
+        """
+        load_env()
+        path = (
+            os.environ.get("COOHOM_PATH_GLOBAL_I18N_DESIGN_LIST", "").strip()
+            or _coohom_cfg.HTTP_PATH_GLOBAL_I18N_DESIGN_LIST
+        )
+        merged: dict[str, Any] = dict(params or {})
+        if appuid and "appuid" not in merged:
+            merged["appuid"] = appuid
+        if "start" not in merged:
+            merged["start"] = 0
+        if "num" not in merged:
+            merged["num"] = 20
+        try:
+            start_i = int(merged["start"])
+            merged["start"] = max(start_i, 0)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Coohom client: list_global_i18n_design_projects invalid start=%r; using 0",
+                merged.get("start"),
+            )
+            merged["start"] = 0
+        try:
+            n = int(merged["num"])
+            merged["num"] = min(max(n, 1), 50)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Coohom client: list_global_i18n_design_projects invalid num=%r; using 20",
+                merged.get("num"),
+            )
+            merged["num"] = 20
+        base = _global_i18n_api_base()
+        logger.info(
+            "Coohom client: list_global_i18n_design_projects host=%r path=%r start=%s num=%s "
+            "sign_style=i18n_appuid",
+            base,
+            path,
+            merged.get("start"),
+            merged.get("num"),
+        )
+        logger.debug(
+            "Coohom client: list_global_i18n_design_projects extra_query_keys=%s",
+            sorted(k for k in merged if k not in ("appuid", "start", "num")),
+        )
+        return self.get(
+            path,
+            params=merged,
+            api_base=base,
+            sign_style="i18n_appuid",
+        )
+
     def get_design_basic_v2(self, design_id: str) -> CoohomResponse:
         """
         Design summary (JSON envelope ``c`` / ``d``). Default path matches getters docstring;
