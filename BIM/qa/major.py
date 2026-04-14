@@ -60,7 +60,12 @@ class MajorModelIdentityChecks(MajorChecks):
             return QACheckResponse.success(Config.MAJOR, [], "Model size is within limit", None)
         except Exception as e:
             logger.exception("_is_model_size_within_limit failed: %s", e)
-            return QACheckResponse.failure(Config.MAJOR, [], "Error in _is_model_size_within_limit", None)
+            return QACheckResponse.failure(
+                Config.MAJOR,
+                [],
+                QACheckResponse.exception_issue("_is_model_size_within_limit", e),
+                None,
+            )
         
 
 # Quantity computability checks

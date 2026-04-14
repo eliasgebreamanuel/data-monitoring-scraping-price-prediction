@@ -290,7 +290,16 @@ class QAReport(Report):
             return {}
         stem = filename.rsplit(".", 1)[0]
         parts = stem.split("_")
-        phase = parts[1] if len(parts) > 1 else ""
+        phase = ""
+        for part in parts:
+            normalized_part = str(part).strip().upper()
+            if normalized_part in cfg.IFC_PHASES:
+                phase = normalized_part
+                break
+
+        if not phase and len(parts) > 1:
+            phase = str(parts[1]).strip().upper()
+
         version = ""
         for p in reversed(parts):
             if p.lower().startswith("v") and p[1:].isdigit():

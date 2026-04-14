@@ -31,7 +31,12 @@ class MinorModelIdentityChecks(MinorChecks):
                 return QACheckResponse.failure(Config.MINOR, [], "Author is not present", None)
         except Exception as e:
             logger.exception("_is_author_present failed: %s", e)
-            return QACheckResponse.failure(Config.MINOR, [], "Error running author checks", None)
+            return QACheckResponse.failure(
+                Config.MINOR,
+                [],
+                QACheckResponse.exception_issue("_is_author_present", e),
+                None,
+            )
 
 
 class MinorCategorizationChecks(MinorChecks):
@@ -58,7 +63,12 @@ class MinorCategorizationChecks(MinorChecks):
                 return QACheckResponse.failure(Config.MINOR, elements_without_storey, "Elements are not assigned to ifc storey", None)
         except Exception as e:
             logger.exception("_are_elements_assigned_to_ifc_storey failed: %s", e)
-            return QACheckResponse.failure(Config.MINOR, [], "Error checking if element is assigned to ifc storey", None)
+            return QACheckResponse.failure(
+                Config.MINOR,
+                [],
+                QACheckResponse.exception_issue("_are_elements_assigned_to_ifc_storey", e),
+                None,
+            )
         
     
 

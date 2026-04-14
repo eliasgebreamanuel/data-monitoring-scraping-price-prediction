@@ -3,6 +3,7 @@ import json
 from decimal import Decimal
 import ifcopenshell
 import ifcopenshell.util.element
+import ifcopenshell.util.unit
 
 from ..config import Config
 from ..utility.logger import get_logger

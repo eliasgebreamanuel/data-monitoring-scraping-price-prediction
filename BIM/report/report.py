@@ -24,7 +24,8 @@ class Report(ABC):
         """
         if not phase_code:
             return ""
-        return cfg.PHASE_MEANING_MAPPING.get(phase_code.strip(), phase_code)
+        normalized_phase_code = phase_code.strip().upper()
+        return cfg.PHASE_MEANING_MAPPING.get(normalized_phase_code, phase_code.strip())
 
     def write_report_to_file(self, pdf_binary: bytes) -> None:
         """

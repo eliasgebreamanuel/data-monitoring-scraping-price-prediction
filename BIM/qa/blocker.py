@@ -56,7 +56,12 @@ class BlockerCategorizationChecks(BlockerChecks):
                 return QACheckResponse.failure(Config.BLOCKER, [], "Model has invalid schema", None)
         except Exception as e:
             logger.exception("_does_model_has_valid_schema failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, None, None, "Error in _does_model_has_valid_schema", None)
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_does_model_has_valid_schema", e),
+                None,
+            )
     
     def _are_all_global_ids_unique(self):
         try:
@@ -77,7 +82,12 @@ class BlockerCategorizationChecks(BlockerChecks):
                 return QACheckResponse.failure(Config.BLOCKER, duplicate_global_ids, "Duplicate Global Ids found", None)
         except Exception as e:
             logger.exception("_are_duplicate_global_ids_present failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_duplicate_global_ids_present", None)
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_are_duplicate_global_ids_present", e),
+                None,
+            )
 
 
 class BlockerGeometryDimensionalityChecks(BlockerChecks):
@@ -140,7 +150,12 @@ class BlockerGeometryDimensionalityChecks(BlockerChecks):
                 return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Element units are not consistent", None)
         except Exception as e:
             logger.exception("_are_elements_units_consistent failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_elements_units_consistent", None)
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_are_elements_units_consistent", e),
+                None,
+            )
 
 
     def _are_element_dimensions_positive(self):
@@ -175,7 +190,12 @@ class BlockerGeometryDimensionalityChecks(BlockerChecks):
         
         except Exception as e:
             logger.exception("_are_element_dimensions_positive failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_element_dimensions_positive", None)    
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_are_element_dimensions_positive", e),
+                None,
+            )
     
     def _are_all_solids_valid(self):
         try:
@@ -195,7 +215,12 @@ class BlockerGeometryDimensionalityChecks(BlockerChecks):
                 return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Invalid solids found", None)
         except Exception as e:
             logger.exception("_are_all_solids_valid failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_all_solids_valid", None)
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_are_all_solids_valid", e),
+                None,
+            )
 
 class BlockerQuantityComputabilityChecks(BlockerChecks):
     def run_checklist(self):
@@ -218,7 +243,12 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
                 return QACheckResponse.failure(Config.BLOCKER, elements_with_invalid_classes, "Elements belong to invalid IFC classes", None)
         except Exception as e:
             logger.exception("_do_elements_belong_to_valid_ifc_classes failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _do_elements_belong_to_valid_ifc_classes", None)
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_do_elements_belong_to_valid_ifc_classes", e),
+                None,
+            )
     
     def _are_required_quantities_computable(self):
         try:
@@ -246,7 +276,12 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
                 return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Required quantities are not computable", None)
         except Exception as e:
             logger.exception("_are_required_quantities_computable failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, [],"Error in _are_required_quantities_computable", None)
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_are_required_quantities_computable", e),
+                None,
+            )
 
     def _are_non_positive_quantities_present(self):
         # Quantities must not evaluate to zero.
@@ -269,4 +304,9 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
                 return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Non-positive quantities are present", None)
         except Exception as e:
             logger.exception("_are_non_positive_quantities_present failed: %s", e)
-            return QACheckResponse.failure(Config.BLOCKER, [], "Error in _are_non_positive_quantities_present", None)
+            return QACheckResponse.failure(
+                Config.BLOCKER,
+                [],
+                QACheckResponse.exception_issue("_are_non_positive_quantities_present", e),
+                None,
+            )

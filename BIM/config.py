@@ -39,6 +39,8 @@ class Config:
     }
     
     IFC_DISCIPLINES = ["AR","ST","ME","EL","PL","ID"]
+    IFC_CLASS_GRID = "IfcGrid"
+    IFC_CLASS_ELEMENT = "IfcElement"
 
     IFC_ELEMENTS_DIMENSION_MAPPING = {
         "IfcWall": ["Length", "Width", "Height"],
@@ -53,6 +55,33 @@ class Config:
 
     VERSION_REGEX = r"v\d+"
     IFC_LOCATION = ["Int","Ext"]
+
+    QA_MODEL_MAX_SIZE_MB = 100
+
+    QA_LENGTH_UNIT_DIMENSIONS = (
+        "Length",
+        "Width",
+        "Height",
+        "Perimeter",
+        "Depth",
+        "Thickness",
+    )
+    QA_AREA_UNIT_DIMENSIONS = (
+        "Area",
+        "NetArea",
+        "GrossArea",
+        "CrossSectionArea",
+        "OuterSurfaceArea",
+        "GrossFootprintArea",
+        "NetSideArea",
+        "GrossSideArea",
+    )
+    QA_VOLUME_UNIT_DIMENSIONS = (
+        "Volume",
+        "NetVolume",
+        "GrossVolume",
+    )
+    QA_ERROR_NON_COMPUTABLE_QUANTITY = "Base quantities missing or non-computable"
 
     BLOCKER = 'BLOCKER'
     MAJOR = 'MAJOR'
@@ -391,11 +420,11 @@ class Config:
 
     QA_HEADER_TITLE_X = 30
     QA_HEADER_LABEL_PROJECT_X = 30
-    QA_HEADER_LABEL_VERSION_X = 250
-    QA_HEADER_LABEL_PHASE_X = 350
+    QA_HEADER_LABEL_VERSION_X = 300
+    QA_HEADER_LABEL_PHASE_X = 370
     QA_HEADER_VALUE_PROJECT_X = 80
-    QA_HEADER_VALUE_VERSION_X = 300
-    QA_HEADER_VALUE_PHASE_X = 400
+    QA_HEADER_VALUE_VERSION_X = 343
+    QA_HEADER_VALUE_PHASE_X = 405
     QA_HEADER_VALUE_FONT_SIZE = 11
 
     QA_HEADER_TITLE_TEXT = "ILS BIM MODEL QUALITY & VALIDATION REPORT"

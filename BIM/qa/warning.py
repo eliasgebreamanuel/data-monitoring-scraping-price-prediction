@@ -65,7 +65,12 @@ class WarningModelIdentityChecks(WarningChecks):
             return QACheckResponse.success(Config.WARNING, [], "File name is compliant.", None)
         except Exception as e:
             logger.exception("_is_file_name_compliant failed: %s", e)
-            return QACheckResponse.failure(Config.WARNING, [], "Error checking file name compliance", None)
+            return QACheckResponse.failure(
+                Config.WARNING,
+                [],
+                QACheckResponse.exception_issue("_is_file_name_compliant", e),
+                None,
+            )
 
     def _is_version_compliant(self):
         try:
@@ -79,7 +84,12 @@ class WarningModelIdentityChecks(WarningChecks):
                 return QACheckResponse.failure(Config.WARNING, [], "Version does not follow the format v[number]", None)
         except Exception as e:
             logger.exception("_is_version_compliant failed: %s", e)
-            return QACheckResponse.failure(Config.WARNING, [], "Error checking version compliance", None)
+            return QACheckResponse.failure(
+                Config.WARNING,
+                [],
+                QACheckResponse.exception_issue("_is_version_compliant", e),
+                None,
+            )
 
 class WarningCategorizationChecks(WarningChecks):
     def run_checklist(self):
@@ -154,7 +164,12 @@ class WarningCategorizationChecks(WarningChecks):
                 return QACheckResponse.success(Config.WARNING, [], "Element names are valid", None)
         except Exception as e:
             logger.exception("_are_element_names_valid failed: %s", e)
-            return QACheckResponse.failure(Config.WARNING, [], "Error checking element names validity", None)
+            return QACheckResponse.failure(
+                Config.WARNING,
+                [],
+                QACheckResponse.exception_issue("_are_element_names_valid", e),
+                None,
+            )
 
 
 class WarningGeometryDimensionalityChecks(WarningChecks):
