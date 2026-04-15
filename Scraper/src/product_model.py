@@ -1,9 +1,15 @@
 """
 Product data model for scraped materials.
-All required fields must be non-empty for a product to be exported.
+Export requires a product URL and at least a name or SKU; dimension, price, description,
+and images may be empty strings / empty list and still export.
 """
 
+import logging
 from dataclasses import dataclass
+
+from src.scraper_method_trace import trace_calls
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -20,19 +26,14 @@ class Product:
     category: str
     sub_category: str
 
+    @trace_calls(_log, entry_level=logging.DEBUG)
     def is_complete(self) -> bool:
-        """True if every required field is non-empty (after strip)."""
-        return (
-            bool(self.name.strip())
-            and bool(self.description.strip())
-            and bool(self.dimension.strip())
-            and bool(self.unit_price.strip())
-            and len(self.material_images) > 0
-            and all(u.strip() for u in self.material_images)
-            and bool(self.material_url.strip())
-            and bool(self.sku.strip())
-        )
+        """True if the row is worth exporting: URL plus name or SKU. Optional fields may be empty."""
+        url_ok = bool((self.material_url or "").strip())
+        id_ok = bool((self.name or "").strip()) or bool((self.sku or "").strip())
+        return url_ok and id_ok
 
+    @trace_calls(_log, entry_level=logging.DEBUG)
     def to_row(self) -> dict[str, str]:
         """For CSV export: same keys as field names. material_images joined by ', ' (field is quoted by CSV so commas don't split columns)."""
         return {

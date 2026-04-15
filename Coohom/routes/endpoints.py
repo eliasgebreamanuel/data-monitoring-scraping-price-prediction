@@ -26,12 +26,23 @@ def _run(route_path: str, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         logger.warning("Coohom config error at route=%s: %s", route_path, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except CoohomRequestError as exc:
-        logger.error("Coohom request error at route=%s: %s", route_path, exc)
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        logger.exception("Coohom transport error at route=%s", route_path)
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to reach the Coohom API (network or transport failure).",
+        ) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Unexpected error in Coohom proxy at route=%s", route_path)
+        raise HTTPException(
+            status_code=500,
+            detail="An unexpected error occurred while processing the Coohom request.",
+        ) from exc
 
 
 @router.get(
-    "/i18n-design/list",
+    "/projects",
     summary="Get Project Designs",
 )
 async def list_i18n_design_projects(
@@ -43,9 +54,9 @@ async def list_i18n_design_projects(
         description="Page size",
     ),
 ):
-    """Global API: List projects (``/global/i18n-design/list``). Sign includes ``appuid``; use ``COOHOM_APP_UID`` from ``Coohom/.env``."""
+    """Proxy: lists designs via Coohom ``GET /global/i18n-design/list``. This route is ``GET /coohom/projects``; sign includes ``appuid``; set ``COOHOM_APP_UID`` in ``Coohom/.env``."""
     return _run(
-        f"{router.prefix}/i18n-design/list",
+        f"{router.prefix}/projects",
         getters.list_i18n_design_projects,
         None,
         extra_params={"start": start, "num": num},

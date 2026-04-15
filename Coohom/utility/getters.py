@@ -19,7 +19,7 @@ from typing import Any, Iterable, Mapping, Sequence
 logger = logging.getLogger(__name__)
 
 try:
-    from ..coohom_client import CoohomClient, CoohomResponse, load_env
+    from ..coohom_client import CoohomClient, CoohomRequestError, CoohomResponse, load_env
     from ..config import (
         MATERIALS_SCHEMA,
         MATERIALS_SKU_COLUMN,
@@ -31,7 +31,7 @@ try:
         PATH_TEXTURES,
     )
 except ImportError:
-    from coohom_client import CoohomClient, CoohomResponse, load_env
+    from coohom_client import CoohomClient, CoohomRequestError, CoohomResponse, load_env
     from config import (
         MATERIALS_SCHEMA,
         MATERIALS_SKU_COLUMN,
@@ -172,6 +172,33 @@ def list_i18n_design_projects(
         )
 
     ep = dict(extra_params) if extra_params else {}
+    if "start" in ep:
+        try:
+            start_i = int(ep["start"])
+        except (TypeError, ValueError):
+            _raise_getter(
+                "list_i18n_design_projects: start must be an integer.",
+                None,
+            )
+        if start_i < 0:
+            _raise_getter(
+                f"list_i18n_design_projects: start must be >= 0, got {start_i!r}.",
+                None,
+            )
+    if "num" in ep:
+        try:
+            num_i = int(ep["num"])
+        except (TypeError, ValueError):
+            _raise_getter(
+                "list_i18n_design_projects: num must be an integer.",
+                None,
+            )
+        if num_i < 1 or num_i > 50:
+            _raise_getter(
+                f"list_i18n_design_projects: num must be between 1 and 50, got {num_i!r}.",
+                None,
+            )
+
     logger.info(
         "Coohom getter: list_i18n_design_projects begin appuid_len=%s appuid_from=%s extra_keys=%s",
         len(uid),
@@ -189,15 +216,22 @@ def list_i18n_design_projects(
     logger.debug(
         "Coohom getter: list_i18n_design_projects invoking client.list_global_i18n_design_projects",
     )
-    resp = c.list_global_i18n_design_projects(uid, params=ep if ep else None)
-    logger.debug(
-        "Coohom getter: list_i18n_design_projects raw HTTP status=%s envelope_c=%r envelope_m=%r",
-        resp.status_code,
-        resp.raw.get("c"),
-        (resp.raw.get("m") if resp.raw.get("m") is not None else "")[:500],
-    )
+    try:
+        resp = c.list_global_i18n_design_projects(uid, params=ep if ep else None)
+        logger.debug(
+            "Coohom getter: list_i18n_design_projects raw HTTP status=%s envelope_c=%r envelope_m=%r",
+            resp.status_code,
+            resp.raw.get("c"),
+            (resp.raw.get("m") if resp.raw.get("m") is not None else "")[:500],
+        )
 
-    data = _unwrap(resp)
+        data = _unwrap(resp)
+    except CoohomRequestError:
+        logger.exception(
+            "Coohom getter: list_i18n_design_projects transport failed (appuid_from=%s)",
+            "parameter" if used_param else "environment",
+        )
+        raise
     logger.debug(
         "Coohom getter: list_i18n_design_projects after_unwrap d_is_dict=%s",
         isinstance(data, dict),

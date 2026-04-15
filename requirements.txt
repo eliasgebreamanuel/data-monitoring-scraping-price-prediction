@@ -6,6 +6,7 @@ pandas
 reportlab
 pytest
 bs4
+requests
 psycopg[binary]
 python-dotenv
 psycopg

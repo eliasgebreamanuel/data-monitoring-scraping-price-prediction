@@ -38,40 +38,41 @@ python -m pytest BIM/test_qa.py
 
 ## Scraper (supplier bots)
 
-Reusable scraper skeleton and supplier bots (e.g. Tomassini wardrobes, Natuzzi). The bot fetches product listing and detail pages from config-defined URLs and exports results to CSV.
+Reusable scraper skeleton and supplier bots (e.g. Tomassini wardrobes, Natuzzi). By default the Tomassini bot walks every URL in each supplier’s `listing_paths` in `Scraper/config.py` (inside `SUPPLIER_WEBSITES`), paginates listings, fetches product details, and writes CSV. Natuzzi uses the same config shape with its own listing paths.
 
 **Prerequisites:** Python 3 (e.g. 3.10+).
 
 ### Steps to run the Scraper (from scratch)
 
-Use the `**Scraper/`** directory as the working directory (it contains `config.py`, `run_bot.py`, etc.).
+Use the `Scraper/` directory as the working directory (`config.py`, `run_bot.py`, `run_natuzzi_bot.py`, etc. live there).
 
-1. **Create and activate a virtual environment** (from repo root or anywhere):
+1. **Create and activate a virtual environment** (from the repository root or anywhere you keep the venv):
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-On Windows: `.venv\Scripts\activate`
+On Windows: `.venv\Scripts\activate` — you should see `(.venv)` in your shell prompt.
 
-1. **Install dependencies** (from repo root, using the root `requirements.txt`, or install Scraper-specific deps if you maintain a separate list):
+2. **Install dependencies** (from the repository root, using the root `requirements.txt`):
 
 ```bash
 pip install -r requirements.txt
 ```
 
-1. **(Optional)** Change URLs or number of pages — edit `**Scraper/config.py`**: `SUPPLIER_WEBSITES`, `LISTING_PAGES_TO_SCRAPE`, etc.
-2. **Run the bot** (from `**Scraper/`**):
+3. **(Optional)** Change URLs or pagination — edit `Scraper/config.py`: `SUPPLIER_WEBSITES` / `listing_paths`, `LISTING_PAGES_TO_SCRAPE`, etc.
+
+4. **Run the Tomassini bot** (from `Scraper/`):
 
 ```bash
 cd Scraper
 python run_bot.py
 ```
 
-You should see logs and a message like: `Done. Wrote 28 products to /path/to/output/tomassini_wardrobes.csv`
+You should see logs and a message like: `Done. Wrote 28 products to …/Scraper/output/tomassini_wardrobes.csv`.
 
-**Natuzzi** (Cloudflare): use **FlareSolverr** in Docker, then:
+5. **Natuzzi** (Cloudflare): use **FlareSolverr** in Docker, then run the Natuzzi bot from `Scraper/`:
 
 ```bash
 docker run -d -p 8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
@@ -79,25 +80,29 @@ cd Scraper
 FLARESOLVERR_URL=http://localhost:8191/v1 python run_natuzzi_bot.py
 ```
 
-Output: `Scraper/output/natuzzi_editions.csv`. Without `FLARESOLVERR_URL`, the bot can fall back to undetected-chromedriver (use `--headless` if needed).
+Output: `Scraper/output/natuzzi_editions.csv`. Without `FLARESOLVERR_URL`, the bot falls back to undetected-chromedriver (headed by default; pass `--headless` to run headless).
 
-1. **Output** — CSV files under `**Scraper/output/`** (e.g. `tomassini_wardrobes.csv`, `natuzzi_editions.csv`).
+6. **Output** — CSV files under `Scraper/output/` (e.g. `tomassini_wardrobes.csv`, `natuzzi_editions.csv`).
 
 ### Run the bot without activating the venv
 
-From `**Scraper/**`:
+From `Scraper/` (adjust the path to `.venv` if yours is not next to `Scraper/`):
 
 ```bash
 ../.venv/bin/python run_bot.py
 ```
 
-(Adjust path to `.venv` if your venv lives elsewhere.)
+On Windows: `..\.venv\Scripts\python run_bot.py`
+
+### Run Scraper-related tests
+
+From the **repository root**, Scraper supplier / DB tests are part of the Wave 1 pytest command — see [Running the database CRUD tests](#running-the-database-crud-tests).
 
 ---
 
 ## Coohom (global API client)
 
-Python helpers live under `**Coohom/**` (`coohom_client.py`, `utility/getters.py`). They call `**https://api.coohom.com**` for team tags, project list, **i18n design list** (`GET /global/i18n-design/list` — same style of paginated `result` / `count` / `totalCount` as the global design list, but signing includes `appuid`; getter `list_i18n_design_projects`, FastAPI **`GET /coohom/i18n-design/list`** on `Coohom.main:app`), global design basic, **global design items** (`/global/design/{designId}/item`, paginated “Obtain BOM from project” style payload), **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; `**https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey); and the **SaaS Open API** on `www` for the **BOM listing** flow (init → optional sync → furniture detail), using the documented signing modes per route.
+Python helpers live under `**Coohom/**` (`coohom_client.py`, `utility/getters.py`). They call `**https://api.coohom.com**` for team tags, project list, **i18n design list** (`GET /global/i18n-design/list` — same style of paginated `result` / `count` / `totalCount` as the global design list, but signing includes `appuid`; getter `list_i18n_design_projects`, FastAPI **`GET /coohom/projects`** on `Coohom.main:app`), global design basic, **global design items** (`/global/design/{designId}/item`, paginated “Obtain BOM from project” style payload), **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; `**https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey); and the **SaaS Open API** on `www` for the **BOM listing** flow (init → optional sync → furniture detail), using the documented signing modes per route.
 
 ### Configuration
 
@@ -142,7 +147,7 @@ PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_user_design_pro
 PYTHONPATH=. python3 -c "from Coohom.utility.getters import list_i18n_design_projects; import json; print(json.dumps(list_i18n_design_projects(extra_params={'start': 0, 'num': 50}), indent=2, default=str))"
 ```
 
-**Coohom FastAPI** (OpenAPI at `/docs`; includes **Get Project Designs** → `/coohom/i18n-design/list`):
+**Coohom FastAPI** (OpenAPI at `/docs`; includes **Get Project Designs** → `/coohom/projects`):
 
 ```bash
 uvicorn Coohom.main:app --reload --host 0.0.0.0 --port 8001

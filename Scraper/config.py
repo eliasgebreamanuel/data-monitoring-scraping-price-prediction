@@ -3,12 +3,34 @@ Supplier and scraper configuration.
 URLs and site list live here; no hardcoded values in bot code.
 """
 
+import logging
+
 # Each entry: name (slug for output), base_url, listing_path.
+# Tomassini: ``listing_paths`` (non-empty) is used first — every path is a full listing category
+# (wardrobes, sofas, …), each paginated to the last ``nav.pagination`` page. Alternatively set
+# ``listing_hub_path`` (e.g. ``/en/outdoor``) to discover links from the hub HTML, or a single
+# ``listing_path`` for one category only.
 # Natuzzi: listing_paths = two categories (2 pages); site uses Cloudflare, bot uses undetected-chromedriver.
 SUPPLIER_WEBSITES = [
     {
         "name": "tomassini_wardrobes",
         "base_url": "https://www.tomassini.com",
+        "listing_hub_path": None,
+        "listing_paths": [
+            "/en/sofas-and-armchairs",
+            "/en/wardrobes",
+            "/en/kitchens",
+            "/en/outdoor",
+            "/en/beds-and-bedrooms",
+            "/en/tables-and-coffee-tables",
+            "/en/chairs-and-stools",
+            "/en/modern-living-rooms",
+            "/en/lighting",
+            "/en/bathroom-furniture",
+            "/en/office-furniture",
+            "/en/complements-and-accessories",
+            "/en/children-s-bedrooms",
+        ],
         "listing_path": "/en/wardrobes",
     },
     {
@@ -23,8 +45,36 @@ SUPPLIER_WEBSITES = [
     },
 ]
 
-# How many listing pages to scrape per supplier
+_config_trace_log = logging.getLogger(__name__)
+
+
+def log_config_access_snapshot() -> None:
+    """
+    Trace hook when the scraper reads supplier config: logs method name and high-level args summary.
+    On failure, logs the exception and does not re-raise (config is static; logging must not break runs).
+    """
+    try:
+        n = len(SUPPLIER_WEBSITES)
+        first_name = SUPPLIER_WEBSITES[0].get("name") if n else None
+        _config_trace_log.info(
+            "config | method=log_config_access_snapshot | args=() | supplier_entries=%s first_name=%r",
+            n,
+            first_name,
+        )
+    except Exception as exc:
+        _config_trace_log.exception(
+            "config.log_config_access_snapshot caught error | error_type=%s | error=%s",
+            type(exc).__name__,
+            exc,
+        )
+
+
+# How many listing pages to scrape per supplier (Natuzzi and similar; not used for Tomassini listing count).
 LISTING_PAGES_TO_SCRAPE = 2
+
+# Tomassini: max page number is inferred from every ``nav.pagination`` on the listing (top + bottom).
+# If > 0, cap pages **per category** when using a hub or multiple paths. 0 = no cap.
+TOMASSINI_LISTING_MAX_PAGES_CAP = 0
 
 NATUZZI_DELAY_AFTER_LOAD_SEC = 4.0
 NATUZZI_DELAY_BETWEEN_REQUESTS_SEC = 4.0
