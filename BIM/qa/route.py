@@ -13,21 +13,26 @@ logger = logging.getLogger(__name__)
 
 def _normalize_phase_code(raw_phase: str) -> str:
     """Normalize phase inputs (e.g. 'con', 'Cons') to known IFC phase codes."""
-    if not raw_phase:
-        return ""
+    logger.info("%s.%s called with args=%s", "route", "_normalize_phase_code", {"raw_phase": raw_phase})
+    try:
+        if not raw_phase:
+            return ""
 
-    normalized = str(raw_phase).strip().upper()
-    if not normalized:
-        return ""
+        normalized = str(raw_phase).strip().upper()
+        if not normalized:
+            return ""
 
-    if normalized in cfg.IFC_PHASES:
+        if normalized in cfg.IFC_PHASES:
+            return normalized
+
+        for phase_code in cfg.IFC_PHASES:
+            if normalized.startswith(phase_code):
+                return phase_code
+
         return normalized
-
-    for phase_code in cfg.IFC_PHASES:
-        if normalized.startswith(phase_code):
-            return phase_code
-
-    return normalized
+    except Exception as error:
+        logger.exception("Error in _normalize_phase_code: %s", error)
+        raise
 
 
 @qa_router.post("/")
@@ -35,8 +40,13 @@ async def qa_root(request: Request):
     """
     Expects JSON payload and returns confirmation.
     """
-    data = await request.json()
-    return JSONResponse({"message": "Received QA POST request.", "payload": data})
+    logger.info("%s.%s called with args=%s", "route", "qa_root", {"path": str(request.url.path)})
+    try:
+        data = await request.json()
+        return JSONResponse({"message": "Received QA POST request.", "payload": data})
+    except Exception as error:
+        logger.exception("Error in qa_root: %s", error)
+        raise HTTPException(status_code=500, detail=f"Unexpected error in qa_root: {error}") from error
 
 
 @qa_router.post("/check")
@@ -46,6 +56,12 @@ async def check(request: Request, file: UploadFile = File(...)):
     binary response. 
     """
     route_path = f"{qa_router.prefix}/check"
+    logger.info(
+        "%s.%s called with args=%s",
+        "route",
+        "check",
+        {"route_path": route_path, "filename": file.filename if file else None},
+    )
 
     try:
         contents = await file.read()

@@ -253,6 +253,10 @@ class Config:
     BOQ_CONTEXT_VERSION_KEY = "version"
     BOQ_CONTEXT_PHASE_KEY = "phase"
 
+    QTO_CONTEXT_PROJECT_KEY = BOQ_CONTEXT_PROJECT_KEY
+    QTO_CONTEXT_VERSION_KEY = BOQ_CONTEXT_VERSION_KEY
+    QTO_CONTEXT_PHASE_KEY = BOQ_CONTEXT_PHASE_KEY
+
     BOQ_LOG_INFO_REQUEST_RECEIVED = "Received BOQ report request at route=%s filename=%s"
     BOQ_LOG_ERROR_EMPTY_UPLOAD = "Empty upload received at route=%s"
     BOQ_LOG_ERROR_UNSUPPORTED_EXTENSION = "Unsupported file extension '%s' at route=%s"

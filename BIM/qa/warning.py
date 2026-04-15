@@ -9,29 +9,56 @@ logger = get_logger(__name__)
 
 class WarningChecks:
     def __init__(self, bim_getters=None, ifc_model_path: str | None = None, elements_with_properties: list | None = None):
-        self.ifc_model_path = ifc_model_path or ""
-        self.bim_getters = bim_getters
-        if self.bim_getters is not None:
-            self.ifc_model = self.bim_getters.IFC_MODEL
-        else:
-            self.ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
-            self.bim_getters = BIMGetters(self.ifc_model)
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "__init__",
+            {
+                "ifc_model_path": ifc_model_path,
+                "has_bim_getters": bim_getters is not None,
+                "elements_with_properties_type": type(elements_with_properties).__name__,
+            },
+        )
+        try:
+            self.ifc_model_path = ifc_model_path or ""
+            self.bim_getters = bim_getters
+            if self.bim_getters is not None:
+                self.ifc_model = self.bim_getters.IFC_MODEL
+            else:
+                self.ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
+                self.bim_getters = BIMGetters(self.ifc_model)
 
-        if isinstance(elements_with_properties, list):
-            self.elements = elements_with_properties
-        else:
-            self.elements = self.bim_getters.list_elements_and_print_names() or []
+            if isinstance(elements_with_properties, list):
+                self.elements = elements_with_properties
+            else:
+                self.elements = self.bim_getters.list_elements_and_print_names() or []
+        except Exception as e:
+            logger.exception("%s.%s failed: %s", self.__class__.__name__, "__init__", e)
+            raise
 
 class WarningModelIdentityChecks(WarningChecks):
     def run_checklist(self):
-        warning_qa_checks_response = []
-        warning_qa_checks_response.append(self._is_file_name_compliant())
-        warning_qa_checks_response.append(self._is_version_compliant())
-        return warning_qa_checks_response
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "run_checklist", {})
+        try:
+            warning_qa_checks_response = []
+            warning_qa_checks_response.append(self._is_file_name_compliant())
+            warning_qa_checks_response.append(self._is_version_compliant())
+            return warning_qa_checks_response
+        except Exception as e:
+            logger.exception("%s.%s failed: %s", self.__class__.__name__, "run_checklist", e)
+            return [
+                QACheckResponse.failure(
+                    Config.WARNING,
+                    [],
+                    QACheckResponse.exception_issue("run_checklist", e),
+                    None,
+                )
+            ]
 
     def _is_file_name_compliant(self):
         # [phase][discipline][date]_v[version].ifc
         # [Project Id]_[Phase]_[Discipline]_[Date]_v[Version].ifc
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_is_file_name_compliant", {})
         try:
             file_name = self.ifc_model.header.file_name[0]  # e.g., ANR_CON_AR_20260225_v1.1.ifc
             parts = file_name.split(Config.BOQ_FILENAME_SEPARATOR)
@@ -73,6 +100,7 @@ class WarningModelIdentityChecks(WarningChecks):
             )
 
     def _is_version_compliant(self):
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_is_version_compliant", {})
         try:
             parts = self.ifc_model.header.file_name[0].split(Config.BOQ_FILENAME_SEPARATOR)
             version = parts[-1].split(".")[0]
@@ -93,11 +121,24 @@ class WarningModelIdentityChecks(WarningChecks):
 
 class WarningCategorizationChecks(WarningChecks):
     def run_checklist(self):
-        warning_qa_checks_response = []
-        warning_qa_checks_response.append(self._are_element_names_valid())
-        return warning_qa_checks_response
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "run_checklist", {})
+        try:
+            warning_qa_checks_response = []
+            warning_qa_checks_response.append(self._are_element_names_valid())
+            return warning_qa_checks_response
+        except Exception as e:
+            logger.exception("%s.%s failed: %s", self.__class__.__name__, "run_checklist", e)
+            return [
+                QACheckResponse.failure(
+                    Config.WARNING,
+                    [],
+                    QACheckResponse.exception_issue("run_checklist", e),
+                    None,
+                )
+            ]
 
     def _are_element_names_valid(self):
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_are_element_names_valid", {})
         try:
             invalid_elements = []
             for element in self.elements:
@@ -174,8 +215,32 @@ class WarningCategorizationChecks(WarningChecks):
 
 class WarningGeometryDimensionalityChecks(WarningChecks):
     def run_checklist(self):
-        pass
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "run_checklist", {})
+        try:
+            return []
+        except Exception as e:
+            logger.exception("%s.%s failed: %s", self.__class__.__name__, "run_checklist", e)
+            return [
+                QACheckResponse.failure(
+                    Config.WARNING,
+                    [],
+                    QACheckResponse.exception_issue("run_checklist", e),
+                    None,
+                )
+            ]
 
 class WarningQuantityComputabilityChecks(WarningChecks):
     def run_checklist(self):
-        pass
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "run_checklist", {})
+        try:
+            return []
+        except Exception as e:
+            logger.exception("%s.%s failed: %s", self.__class__.__name__, "run_checklist", e)
+            return [
+                QACheckResponse.failure(
+                    Config.WARNING,
+                    [],
+                    QACheckResponse.exception_issue("run_checklist", e),
+                    None,
+                )
+            ]

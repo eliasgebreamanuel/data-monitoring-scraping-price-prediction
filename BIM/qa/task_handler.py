@@ -28,16 +28,27 @@ class TaskHandler:
     """
 
     def __init__(self, ifc_model_path: str | None = None):
-        self.ifc_model_path = ifc_model_path or ""
-        self._subtasks = [
-            self._run_blocker_checks,
-            self._run_major_check,
-            self._run_minor_checks,
-            self._run_warning_checks,
-        ]
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "__init__",
+            {"ifc_model_path": ifc_model_path},
+        )
+        try:
+            self.ifc_model_path = ifc_model_path or ""
+            self._subtasks = [
+                self._run_blocker_checks,
+                self._run_major_check,
+                self._run_minor_checks,
+                self._run_warning_checks,
+            ]
+        except Exception as e:
+            logger.exception("%s.%s failed: %s", self.__class__.__name__, "__init__", e)
+            raise
 
     def _run_blocker_checks(self) -> dict:
         """Run blocker checks: placeholder response."""
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_run_blocker_checks", {})
         try:
             ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
             bim_getters = BIMGetters(ifc_model)
@@ -79,6 +90,7 @@ class TaskHandler:
 
     def _run_major_check(self) -> dict:
         """Run major check: placeholder response."""
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_run_major_check", {})
         try:
             ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
             bim_getters = BIMGetters(ifc_model)
@@ -109,6 +121,7 @@ class TaskHandler:
 
     def _run_minor_checks(self) -> dict:
         """Run minor checks: placeholder response."""
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_run_minor_checks", {})
         try:
             ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
             bim_getters = BIMGetters(ifc_model)
@@ -137,6 +150,7 @@ class TaskHandler:
             return None
     def _run_warning_checks(self) -> dict:
         """Run warning checks: placeholder response."""
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_run_warning_checks", {})
         try:
             ifc_model = BIMGetters.load_ifc_model(self.ifc_model_path)
             bim_getters = BIMGetters(ifc_model)
@@ -171,6 +185,7 @@ class TaskHandler:
         """
         Main entry: start 4 subtasks in parallel, combine responses, and return.
         """
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "run", {})
         responses: list[dict] = []
         errors: list[str] = []
 
@@ -221,6 +236,7 @@ class TaskHandler:
 
     def run_and_print(self) -> None:
         """Run the workflow and print the single combined output."""
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "run_and_print", {})
         try:
             result = self.run()
             return result
