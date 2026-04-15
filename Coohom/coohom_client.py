@@ -839,6 +839,50 @@ class CoohomClient:
             sign_style="i18n_appuid",
         )
 
+    def global_listing_init(self, design_id: str) -> CoohomResponse:
+        """
+        Global API — ``GET /global/listing/init?design_id=...`` on ``api.coohom.com``.
+
+        On success envelope ``d`` is typically the listing id string for :meth:`global_i18n_design_bom`.
+        Signing: ``i18n`` (``MD5(secret+appkey+timestamp)``), matching many Postman setups without
+        ``appuid`` on this path. Override path with ``COOHOM_PATH_GLOBAL_LISTING_INIT``.
+        """
+        did = _require_non_empty_id("global_listing_init", design_id)
+        load_env()
+        path = (
+            os.environ.get("COOHOM_PATH_GLOBAL_LISTING_INIT", "").strip()
+            or _coohom_cfg.HTTP_PATH_GLOBAL_LISTING_INIT
+        )
+        logger.info("Coohom client: global_listing_init path=%r design_id=%r", path, did)
+        return self.get(
+            path,
+            params={"design_id": did},
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def global_i18n_design_bom(self, listing_id: str) -> CoohomResponse:
+        """
+        Global API — ``GET /global/i18n-design/bom?listing_id=...`` on ``api.coohom.com``.
+
+        Full BOM (rooms with ``softOutfits`` / ``hardOutfits``). Signing: ``i18n``
+        (``MD5(secret+appkey+timestamp)``); query carries ``listing_id`` only (Postman-style).
+        Override path with ``COOHOM_PATH_GLOBAL_I18N_DESIGN_BOM``.
+        """
+        lid = _require_non_empty_id("global_i18n_design_bom", listing_id)
+        load_env()
+        path = (
+            os.environ.get("COOHOM_PATH_GLOBAL_I18N_DESIGN_BOM", "").strip()
+            or _coohom_cfg.HTTP_PATH_GLOBAL_I18N_DESIGN_BOM
+        )
+        logger.info("Coohom client: global_i18n_design_bom path=%r listing_id=%r sign_style=i18n", path, lid)
+        return self.get(
+            path,
+            params={"listing_id": lid},
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
     def get_design_basic_v2(self, design_id: str) -> CoohomResponse:
         """
         Design summary (JSON envelope ``c`` / ``d``). Default path matches getters docstring;

@@ -102,7 +102,7 @@ From the **repository root**, Scraper supplier / DB tests are part of the Wave 1
 
 ## Coohom (global API client)
 
-Python helpers live under `**Coohom/**` (`coohom_client.py`, `utility/getters.py`). They call `**https://api.coohom.com**` for team tags, project list, **i18n design list** (`GET /global/i18n-design/list` — same style of paginated `result` / `count` / `totalCount` as the global design list, but signing includes `appuid`; getter `list_i18n_design_projects`, FastAPI **`GET /coohom/projects`** on `Coohom.main:app`), global design basic, **global design items** (`/global/design/{designId}/item`, paginated “Obtain BOM from project” style payload), **global floor plan basic** (`/global/floorplan/{planId}/basic`), IFC import, and enterprise register; `**https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey); and the **SaaS Open API** on `www` for the **BOM listing** flow (init → optional sync → furniture detail), using the documented signing modes per route.
+Python helpers live under `**Coohom/**` (`coohom_client.py`, `utility/getters.py`). They call `**https://api.coohom.com**` for team tags, project list, **i18n design list** (`GET /global/i18n-design/list`; FastAPI **`GET /coohom/projects`**), global design basic, **global design items** (`/global/design/{designId}/item`), **global floor plan basic**, **global BOM** (listing init + full BOM; FastAPI **`/coohom/global/listing/init`** and **`/coohom/design/bom`**), IFC import, and enterprise register; `**https://openapi.kujiale.com`** for **floor plan basic v2** (multi-storey); plus other SaaS Open API helpers where documented.
 
 ### Configuration
 
@@ -185,13 +185,16 @@ Optional one storey: add `level=1` (or `-1` for basement) inside the call.
 PYTHONPATH=. python3 -c "from Coohom.utility.getters import get_global_design_items; import json; print(json.dumps(get_global_design_items('YOUR_DESIGN_ID', start=0, num=20), indent=2, default=str))"
 ```
 
-**Obtain BOM from project** (SaaS flow: listing init → furniture / soft outfit detail; set `**COOHOM_APP_UID**` and BOM signing env vars as in `Coohom/.env.example` if the API returns sign errors):
+**Global BOM (api.coohom.com)** — `GET /coohom/global/listing/init?design_id=…` returns the listing id (unwrapped string); then `GET /coohom/design/bom?listing_id=…` returns the full room BOM (upstream `GET /global/i18n-design/bom`; `i18n` sign; no `appuid` on that call).
 
 ```bash
-PYTHONPATH=. python3 -c "from Coohom.utility.getters import obtain_bom_from_project; import json; print(json.dumps(obtain_bom_from_project('YOUR_DESIGN_ID'), indent=2, default=str))"
+PYTHONPATH=. python3 -c "
+from Coohom.utility.getters import global_listing_init_for_bom, global_i18n_design_bom_detail
+import json
+lid = global_listing_init_for_bom('YOUR_DESIGN_ID')
+print(json.dumps(global_i18n_design_bom_detail(lid), indent=2, default=str))
+"
 ```
-
-To run a **listing sync** before detail (when your contract requires it): `obtain_bom_from_project('YOUR_DESIGN_ID', sync_before_detail=True)`.
 
 ### Run Coohom client unit tests
 

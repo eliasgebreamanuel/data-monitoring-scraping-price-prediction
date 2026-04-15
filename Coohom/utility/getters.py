@@ -577,6 +577,59 @@ def obtain_bom_from_project(
     return detail
 
 
+def global_listing_init_for_bom(
+    design_id: str,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    Global API — ``GET /global/listing/init`` on ``api.coohom.com``.
+
+    On success, unwrapped ``d`` is typically the **listing id** string for :func:`global_i18n_design_bom_detail`.
+    """
+    pid = str(design_id).strip()
+    if not pid:
+        _raise_getter(
+            "global_listing_init_for_bom requires a non-empty design_id.",
+            None,
+        )
+    logger.info("Coohom getter: global_listing_init_for_bom design_id=%r", pid)
+    c = _client(client)
+    try:
+        return _unwrap(c.global_listing_init(pid))
+    except CoohomRequestError:
+        logger.exception("Coohom getter: global_listing_init_for_bom transport failed design_id=%r", pid)
+        raise
+
+
+def global_i18n_design_bom_detail(
+    listing_id: str,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    Global API — ``GET /global/i18n-design/bom`` on ``api.coohom.com`` (full BOM per room).
+
+    Uses ``i18n`` signing with ``listing_id`` only (same as typical Postman; no ``appuid`` query).
+    """
+    lid = str(listing_id).strip()
+    if not lid:
+        _raise_getter(
+            "global_i18n_design_bom_detail requires a non-empty listing_id.",
+            None,
+        )
+    logger.info("Coohom getter: global_i18n_design_bom_detail listing_id=%r", lid)
+    c = _client(client)
+    try:
+        return _unwrap(c.global_i18n_design_bom(lid))
+    except CoohomRequestError:
+        logger.exception(
+            "Coohom getter: global_i18n_design_bom_detail transport failed listing_id=%r",
+            lid,
+        )
+        raise
+
+
 def _first_key(d: Mapping[str, Any], keys: Sequence[str]) -> Any:
     for k in keys:
         if k in d and d[k] is not None:

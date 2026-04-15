@@ -129,21 +129,37 @@ async def ifc_import_status(
     )
 
 
-@router.get("/design/bom")
-async def obtain_bom_from_project(
+@router.get(
+    "/global/listing/init",
+    summary="Global BOM listing init",
+)
+async def global_listing_init_endpoint(
     design_id: str = Query(
         DEFAULT_DESIGN_ID,
-        description="Open Platform design id (SaaS BOM flow; ``COOHOM_APP_UID`` from ``Coohom/.env`` when required).",
-    ),
-    sync_before_detail: bool = Query(
-        False,
-        description="POST listing sync before furniture detail (try true if detail is stale).",
+        description="Coohom global design id; unwrapped response is usually the listing id string.",
     ),
 ):
-    """SaaS Open API: BOM listing init then soft outfit / furniture detail (``www`` listing APIs)."""
+    """Global API: ``GET /global/listing/init`` on ``api.coohom.com`` (``d`` ≈ listing id for i18n BOM)."""
+    return _run(
+        f"{router.prefix}/global/listing/init",
+        getters.global_listing_init_for_bom,
+        design_id,
+    )
+
+
+@router.get(
+    "/design/bom",
+    summary="Obtain Bom From Project",
+)
+async def obtain_bom_from_project(
+    listing_id: str = Query(
+        ...,
+        description="Listing id from ``GET /coohom/global/listing/init`` (Coohom upstream: ``GET /global/i18n-design/bom``).",
+    ),
+):
+    """Proxy full BOM; upstream ``GET /global/i18n-design/bom`` on ``api.coohom.com`` (``i18n`` sign, no ``appuid``)."""
     return _run(
         f"{router.prefix}/design/bom",
-        getters.obtain_bom_from_project,
-        design_id,
-        sync_before_detail=sync_before_detail,
+        getters.global_i18n_design_bom_detail,
+        listing_id,
     )
