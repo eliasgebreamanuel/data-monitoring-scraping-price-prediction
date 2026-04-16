@@ -263,7 +263,9 @@ class QAReport(Report):
         canvas.drawString(
             cfg.QA_HEADER_VALUE_PHASE_X,
             labels_y,
-            str(self.context.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)),
+            self.get_phase_meaning(
+                str(self.context.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING))
+            ),
         )
         formatted_date = datetime.now().strftime(cfg.QA_HEADER_DATE_FORMAT)
         canvas.drawRightString(
@@ -277,6 +279,9 @@ class QAReport(Report):
         ctx.setdefault(cfg.QA_CTX_PROJECT_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_VERSION_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)
+        ctx[cfg.QA_CTX_PHASE_KEY] = self.get_phase_meaning(
+            str(ctx.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING))
+        )
         return ctx
 
     def _infer_context_from_path(self, path: str) -> dict:
@@ -285,7 +290,16 @@ class QAReport(Report):
             return {}
         stem = filename.rsplit(".", 1)[0]
         parts = stem.split("_")
-        phase = parts[1] if len(parts) > 1 else ""
+        phase = ""
+        for part in parts:
+            normalized_part = str(part).strip().upper()
+            if normalized_part in cfg.IFC_PHASES:
+                phase = normalized_part
+                break
+
+        if not phase and len(parts) > 1:
+            phase = str(parts[1]).strip().upper()
+
         version = ""
         for p in reversed(parts):
             if p.lower().startswith("v") and p[1:].isdigit():

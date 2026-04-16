@@ -1,12 +1,13 @@
 from io import BytesIO
 from datetime import datetime
 import re
+from xml.sax.saxutils import escape
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from ..config import Config as cfg
 from ..qto.extraction import build_qto_report
@@ -20,15 +21,60 @@ class BOQReport(Report):
     """Generate a BOQ PDF report using QTO-derived quantities."""
 
     def __init__(self, context: dict | None = None):
-        self.context = dict(context or {})
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "__init__",
+            {"context_keys": sorted((context or {}).keys()) if isinstance(context, dict) else []},
+        )
         try:
+            self.context = dict(context or {})
             self.styles = getSampleStyleSheet()
+            self.font_name = self._register_primary_font()
+            self._init_table_paragraph_styles()
         except Exception as error:
-            logger.exception("Failed to initialize BOQ sample styles: %s", error)
+            logger.exception("Failed to initialize BOQ report: %s", error)
             raise
-        self.font_name = self._register_primary_font()
+
+    def _init_table_paragraph_styles(self) -> None:
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_init_table_paragraph_styles", {})
+        try:
+            normal = self.styles["Normal"]
+            self.table_header_style = normal.clone("BOQTableHeader")
+            self.table_header_style.fontName = self.font_name
+            self.table_header_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
+            self.table_header_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
+
+            self.table_body_style = normal.clone("BOQTableBody")
+            self.table_body_style.fontName = cfg.BOQ_TABLE_BODY_FONT_NAME
+            self.table_body_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
+            self.table_body_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
+
+            self.table_section_style = normal.clone("BOQTableSection")
+            self.table_section_style.fontName = self.font_name
+            self.table_section_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
+            self.table_section_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
+        except Exception as error:
+            logger.exception("Failed in _init_table_paragraph_styles: %s", error)
+            raise
+
+    def _cell_paragraph(self, value, style) -> Paragraph:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_cell_paragraph",
+            {"value_type": type(value).__name__, "style": getattr(style, "name", None)},
+        )
+        try:
+            text = cfg.BOQ_EMPTY_TEMP_PATH if value is None else str(value)
+            text = escape(text).replace("\n", "<br/>")
+            return Paragraph(text, style)
+        except Exception as error:
+            logger.exception("Failed in _cell_paragraph: %s", error)
+            raise
 
     def _register_primary_font(self) -> str:
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_register_primary_font", {})
         try:
             pdfmetrics.registerFont(
                 TTFont(cfg.QA_FONT_PRIMARY_NAME, cfg.QA_FONT_PRIMARY_TTF)
@@ -39,6 +85,7 @@ class BOQReport(Report):
             return cfg.QA_FONT_FALLBACK_NAME
 
     def _draw_header(self, canvas, doc):
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_draw_header", {})
         try:
             page_width, page_height = A4
 
@@ -93,7 +140,7 @@ class BOQReport(Report):
             canvas.drawString(
                 cfg.QTO_HEADER_LABEL_PHASE_X,
                 labels_y,
-                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.context.get(cfg.BOQ_CONTEXT_PHASE_KEY, cfg.BOQ_EMPTY_TEMP_PATH)}",
+                f"{cfg.QTO_HEADER_LABEL_PHASE_TEXT}: {self.get_phase_meaning(self.context.get(cfg.BOQ_CONTEXT_PHASE_KEY, ''))}",
             )
             canvas.drawRightString(
                 page_width - cfg.QTO_HEADER_LABEL_DATE_RIGHT_PADDING,
@@ -105,6 +152,12 @@ class BOQReport(Report):
             raise
 
     def _to_float(self, value, default: float = 0.0) -> float:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_to_float",
+            {"value_type": type(value).__name__, "default": default},
+        )
         try:
             if value is None:
                 return default
@@ -114,12 +167,28 @@ class BOQReport(Report):
             return default
 
     def _fmt_qty(self, value: float) -> str:
-        return format(value, f".{cfg.QTO_NUMBER_DECIMALS}f")
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_fmt_qty", {"value": value})
+        try:
+            return format(value, f".{cfg.QTO_NUMBER_DECIMALS}f")
+        except Exception as error:
+            logger.exception("Failed in _fmt_qty: %s", error)
+            raise
 
     def _to_meters(self, value: float) -> float:
-        return self._to_float(value, 0.0) * cfg.QTO_LENGTH_TO_METER_FACTOR
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_to_meters", {"value": value})
+        try:
+            return self._to_float(value, 0.0) * cfg.QTO_LENGTH_TO_METER_FACTOR
+        except Exception as error:
+            logger.exception("Failed in _to_meters: %s", error)
+            raise
 
     def _qto_totals(self, elements: list[dict]) -> dict:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_qto_totals",
+            {"elements_count": len(elements) if isinstance(elements, list) else None},
+        )
         try:
             if not isinstance(elements, list):
                 logger.warning(
@@ -137,158 +206,249 @@ class BOQReport(Report):
             raise
 
     def _total_net_volume_from_qto(self, elements: list[dict]) -> float:
-        return self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_NET_VOLUME), 0.0)
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_total_net_volume_from_qto",
+            {"elements_count": len(elements) if isinstance(elements, list) else None},
+        )
+        try:
+            return self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_NET_VOLUME), 0.0)
+        except Exception as error:
+            logger.exception("Failed in _total_net_volume_from_qto: %s", error)
+            raise
 
     def _total_length_from_qto(self, elements: list[dict]) -> float:
-        raw_length = self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_LENGTH), 0.0)
-        return self._to_meters(raw_length)
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_total_length_from_qto",
+            {"elements_count": len(elements) if isinstance(elements, list) else None},
+        )
+        try:
+            raw_length = self._to_float(self._qto_totals(elements).get(cfg.QTO_QUANTITY_LENGTH), 0.0)
+            return self._to_meters(raw_length)
+        except Exception as error:
+            logger.exception("Failed in _total_length_from_qto: %s", error)
+            raise
 
     def _total_masonry_area_from_qto(self, elements: list[dict]) -> float:
-        totals = self._qto_totals(elements)
-        side_area = self._to_float(totals.get(cfg.QTO_QUANTITY_NET_SIDE_AREA), 0.0)
-        return side_area if side_area > 0 else self._to_float(totals.get(cfg.QTO_QUANTITY_NET_AREA), 0.0)
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_total_masonry_area_from_qto",
+            {"elements_count": len(elements) if isinstance(elements, list) else None},
+        )
+        try:
+            totals = self._qto_totals(elements)
+            side_area = self._to_float(totals.get(cfg.QTO_QUANTITY_NET_SIDE_AREA), 0.0)
+            return side_area if side_area > 0 else self._to_float(totals.get(cfg.QTO_QUANTITY_NET_AREA), 0.0)
+        except Exception as error:
+            logger.exception("Failed in _total_masonry_area_from_qto: %s", error)
+            raise
 
     def _is_external(self, element: dict) -> bool:
-        if not isinstance(element, dict):
-            logger.warning("Invalid element type in _is_external: %s", type(element).__name__)
-            return False
-        props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-        if not isinstance(props, dict):
-            logger.warning("Invalid properties type in _is_external: %s", type(props).__name__)
-            return False
-        pset = props.get(cfg.QTO_PSET_WALL_COMMON) or {}
-        if not isinstance(pset, dict):
-            logger.warning("Invalid wall pset type in _is_external: %s", type(pset).__name__)
-            return False
-        value = pset.get(cfg.QTO_KEY_IS_EXTERNAL)
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_is_external", {"element_type": type(element).__name__})
+        try:
+            if not isinstance(element, dict):
+                logger.warning("Invalid element type in _is_external: %s", type(element).__name__)
+                return False
+            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
+            if not isinstance(props, dict):
+                logger.warning("Invalid properties type in _is_external: %s", type(props).__name__)
+                return False
+            pset = props.get(cfg.QTO_PSET_WALL_COMMON) or {}
+            if not isinstance(pset, dict):
+                logger.warning("Invalid wall pset type in _is_external: %s", type(pset).__name__)
+                return False
+            value = pset.get(cfg.QTO_KEY_IS_EXTERNAL)
 
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, (int, float)):
-            return bool(value)
-        if isinstance(value, str):
-            return value.strip().lower() in cfg.QTO_IS_EXTERNAL_TRUE_VALUES
-        return False
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, (int, float)):
+                return bool(value)
+            if isinstance(value, str):
+                return value.strip().lower() in cfg.QTO_IS_EXTERNAL_TRUE_VALUES
+            return False
+        except Exception as error:
+            logger.exception("Failed in _is_external: %s", error)
+            raise
 
     def _type_label(self, element: dict) -> str:
-        if not isinstance(element, dict):
-            logger.warning("Invalid element type in _type_label: %s", type(element).__name__)
-            return cfg.QTO_TYPE_UNKNOWN
-        props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-        if not isinstance(props, dict):
-            props = {}
-        qto = props.get(cfg.QTO_PSET_QTO)
-        if isinstance(qto, dict) and qto.get(cfg.QTO_KEY_REFERENCE):
-            return str(qto[cfg.QTO_KEY_REFERENCE])
-        return str(element.get(cfg.QTO_KEY_IFC_TYPE, cfg.QTO_TYPE_UNKNOWN))
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_type_label", {"element_type": type(element).__name__})
+        try:
+            if not isinstance(element, dict):
+                logger.warning("Invalid element type in _type_label: %s", type(element).__name__)
+                return cfg.QTO_TYPE_UNKNOWN
+            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
+            if not isinstance(props, dict):
+                props = {}
+            qto = props.get(cfg.QTO_PSET_QTO)
+            if isinstance(qto, dict) and qto.get(cfg.QTO_KEY_REFERENCE):
+                return str(qto[cfg.QTO_KEY_REFERENCE])
+            return str(element.get(cfg.QTO_KEY_IFC_TYPE, cfg.QTO_TYPE_UNKNOWN))
+        except Exception as error:
+            logger.exception("Failed in _type_label: %s", error)
+            raise
 
     def _masonry_bucket(self, element: dict) -> str:
-        label = self._type_label(element).lower()
-        name = str(element.get(cfg.QTO_KEY_NAME, "")).lower()
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_masonry_bucket", {"element_type": type(element).__name__})
+        try:
+            label = self._type_label(element).lower()
+            name = str(element.get(cfg.QTO_KEY_NAME, "")).lower()
 
-        if any(token in label for token in cfg.QTO_MASONRY_INTERNAL_TOKENS):
-            return cfg.QTO_BUCKET_INTERNAL
-        if any(token in name for token in cfg.QTO_MASONRY_INTERNAL_TOKENS):
-            return cfg.QTO_BUCKET_INTERNAL
+            if any(token in label for token in cfg.QTO_MASONRY_INTERNAL_TOKENS):
+                return cfg.QTO_BUCKET_INTERNAL
+            if any(token in name for token in cfg.QTO_MASONRY_INTERNAL_TOKENS):
+                return cfg.QTO_BUCKET_INTERNAL
 
-        if any(token in label for token in cfg.QTO_MASONRY_EXTERNAL_TOKENS):
-            return cfg.QTO_BUCKET_EXTERNAL
-        if any(token in name for token in cfg.QTO_MASONRY_EXTERNAL_TOKENS):
-            return cfg.QTO_BUCKET_EXTERNAL
+            if any(token in label for token in cfg.QTO_MASONRY_EXTERNAL_TOKENS):
+                return cfg.QTO_BUCKET_EXTERNAL
+            if any(token in name for token in cfg.QTO_MASONRY_EXTERNAL_TOKENS):
+                return cfg.QTO_BUCKET_EXTERNAL
 
-        return cfg.QTO_BUCKET_EXTERNAL if self._is_external(element) else cfg.QTO_BUCKET_INTERNAL
+            return cfg.QTO_BUCKET_EXTERNAL if self._is_external(element) else cfg.QTO_BUCKET_INTERNAL
+        except Exception as error:
+            logger.exception("Failed in _masonry_bucket: %s", error)
+            raise
 
     def _extract_description(self, element: dict) -> str:
-        if not isinstance(element, dict):
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_extract_description", {"element_type": type(element).__name__})
+        try:
+            if not isinstance(element, dict):
+                return cfg.BOQ_EMPTY_TEMP_PATH
+            props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
+            if not isinstance(props, dict):
+                return cfg.BOQ_EMPTY_TEMP_PATH
+
+            for _, pset in props.items():
+                if isinstance(pset, dict):
+                    value = pset.get(cfg.BOQ_DESCRIPTION_KEY)
+                    if value:
+                        return str(value)
+
+            # Fallback for elements (e.g., railings) where Description is absent.
+            qto = props.get(cfg.QTO_PSET_QTO)
+            if isinstance(qto, dict) and qto.get(cfg.QTO_KEY_REFERENCE):
+                return str(qto[cfg.QTO_KEY_REFERENCE]).replace(
+                    cfg.BOQ_DESCRIPTION_OLD_SEPARATOR,
+                    cfg.BOQ_DESCRIPTION_NEW_SEPARATOR,
+                )
+
+            for _, pset in props.items():
+                if isinstance(pset, dict):
+                    value = pset.get(cfg.QTO_KEY_REFERENCE)
+                    if value:
+                        return str(value).replace(
+                            cfg.BOQ_DESCRIPTION_OLD_SEPARATOR,
+                            cfg.BOQ_DESCRIPTION_NEW_SEPARATOR,
+                        )
             return cfg.BOQ_EMPTY_TEMP_PATH
-        props = element.get(cfg.QTO_KEY_PROPERTIES) or {}
-        if not isinstance(props, dict):
-            return cfg.BOQ_EMPTY_TEMP_PATH
-
-        for _, pset in props.items():
-            if isinstance(pset, dict):
-                value = pset.get(cfg.BOQ_DESCRIPTION_KEY)
-                if value:
-                    return str(value)
-
-        # Fallback for elements (e.g., railings) where Description is absent.
-        qto = props.get(cfg.QTO_PSET_QTO)
-        if isinstance(qto, dict) and qto.get(cfg.QTO_KEY_REFERENCE):
-            return str(qto[cfg.QTO_KEY_REFERENCE]).replace(
-                cfg.BOQ_DESCRIPTION_OLD_SEPARATOR,
-                cfg.BOQ_DESCRIPTION_NEW_SEPARATOR,
-            )
-
-        for _, pset in props.items():
-            if isinstance(pset, dict):
-                value = pset.get(cfg.QTO_KEY_REFERENCE)
-                if value:
-                    return str(value).replace(
-                        cfg.BOQ_DESCRIPTION_OLD_SEPARATOR,
-                        cfg.BOQ_DESCRIPTION_NEW_SEPARATOR,
-                    )
-        return cfg.BOQ_EMPTY_TEMP_PATH
+        except Exception as error:
+            logger.exception("Failed in _extract_description: %s", error)
+            raise
 
     def _group_description(self, elements: list[dict], default: str = cfg.BOQ_EMPTY_TEMP_PATH) -> str:
-        for element in elements:
-            desc = self._extract_description(element)
-            if desc:
-                return desc
-        return default
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_group_description",
+            {"elements_count": len(elements) if isinstance(elements, list) else None, "default": default},
+        )
+        try:
+            for element in elements:
+                desc = self._extract_description(element)
+                if desc:
+                    return desc
+            return default
+        except Exception as error:
+            logger.exception("Failed in _group_description: %s", error)
+            raise
 
     def _build_boq_rows(self, data: list[dict]) -> list[list[str]]:
-        if not isinstance(data, list):
-            logger.warning("BOQ row build expected list data but got %s; using empty list.", type(data).__name__)
-            data = []
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_build_boq_rows",
+            {"data_count": len(data) if isinstance(data, list) else None},
+        )
+        try:
+            if not isinstance(data, list):
+                logger.warning("BOQ row build expected list data but got %s; using empty list.", type(data).__name__)
+                data = []
 
-        valid_elements = [e for e in data if isinstance(e, dict)]
-        skipped_invalid = len(data) - len(valid_elements)
-        if skipped_invalid:
-            logger.info("Skipped %d invalid elements while building BOQ rows.", skipped_invalid)
+            valid_elements = [e for e in data if isinstance(e, dict)]
+            skipped_invalid = len(data) - len(valid_elements)
+            if skipped_invalid:
+                logger.info("Skipped %d invalid elements while building BOQ rows.", skipped_invalid)
 
-        columns = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_COLUMN]
-        slabs = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_SLAB]
-        walls = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_WALL_STANDARD]
-        railings = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_RAILING]
+            columns = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_COLUMN]
+            slabs = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_SLAB]
+            walls = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_WALL_STANDARD]
+            railings = [e for e in valid_elements if e.get(cfg.QTO_KEY_IFC_TYPE) == cfg.QTO_CLASS_RAILING]
 
-        external_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_EXTERNAL]
-        internal_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_INTERNAL]
+            external_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_EXTERNAL]
+            internal_walls = [e for e in walls if self._masonry_bucket(e) == cfg.QTO_BUCKET_INTERNAL]
 
-        qty_111 = self._total_net_volume_from_qto(columns)
-        qty_121 = self._total_net_volume_from_qto(slabs)
-        qty_210 = self._total_masonry_area_from_qto(external_walls)
-        qty_220 = self._total_masonry_area_from_qto(internal_walls)
-        qty_311 = self._total_length_from_qto(railings)
+            qty_111 = self._total_net_volume_from_qto(columns)
+            qty_121 = self._total_net_volume_from_qto(slabs)
+            qty_210 = self._total_masonry_area_from_qto(external_walls)
+            qty_220 = self._total_masonry_area_from_qto(internal_walls)
+            qty_311 = self._total_length_from_qto(railings)
 
-        desc_111 = self._group_description(columns, cfg.BOQ_SECTION_COLUMN_DESC_DEFAULT)
-        desc_121 = self._group_description(slabs, cfg.BOQ_SECTION_SLAB_DESC_DEFAULT)
-        desc_210 = self._group_description(external_walls, cfg.BOQ_SECTION_MASONRY_EXTERNAL_DESC_DEFAULT)
-        desc_220 = self._group_description(internal_walls, cfg.BOQ_SECTION_MASONRY_INTERNAL_DESC_DEFAULT)
-        desc_311 = self._group_description(railings, cfg.BOQ_SECTION_RAILING_DESC_DEFAULT)
+            desc_111 = self._group_description(columns, cfg.BOQ_SECTION_COLUMN_DESC_DEFAULT)
+            desc_121 = self._group_description(slabs, cfg.BOQ_SECTION_SLAB_DESC_DEFAULT)
+            desc_210 = self._group_description(external_walls, cfg.BOQ_SECTION_MASONRY_EXTERNAL_DESC_DEFAULT)
+            desc_220 = self._group_description(internal_walls, cfg.BOQ_SECTION_MASONRY_INTERNAL_DESC_DEFAULT)
+            desc_311 = self._group_description(railings, cfg.BOQ_SECTION_RAILING_DESC_DEFAULT)
 
-        empty = cfg.BOQ_EMPTY_TEMP_PATH
+            empty = cfg.BOQ_EMPTY_TEMP_PATH
 
-        
-
-        return [
-            [empty, cfg.BOQ_SECTION_CONCRETE_TITLE, empty, empty, empty, empty],
-            [empty, cfg.BOQ_SECTION_COLUMN_TITLE, empty, empty, empty, empty],
-            [cfg.BOQ_SECTION_COLUMN_CODE, desc_111, cfg.BOQ_SECTION_COLUMN_UNIT, self._fmt_qty(qty_111), empty, empty],
-            [empty, cfg.BOQ_SECTION_SLAB_TITLE, empty, empty, empty, empty],
-            [cfg.BOQ_SECTION_SLAB_CODE, desc_121, cfg.BOQ_SECTION_SLAB_UNIT, self._fmt_qty(qty_121), empty, empty],
-            [empty, cfg.BOQ_SECTION_MASONRY_TITLE, empty, empty, empty, empty],
-            [cfg.BOQ_SECTION_MASONRY_EXTERNAL_CODE, desc_210, cfg.BOQ_SECTION_MASONRY_UNIT, self._fmt_qty(qty_210), empty, empty],
-            [cfg.BOQ_SECTION_MASONRY_INTERNAL_CODE, desc_220, cfg.BOQ_SECTION_MASONRY_UNIT, self._fmt_qty(qty_220), empty, empty],
-            [empty, cfg.BOQ_SECTION_RAILING_TITLE, empty, empty, empty, empty],
-            [cfg.BOQ_SECTION_RAILING_CODE, desc_311, cfg.BOQ_SECTION_RAILING_UNIT, self._fmt_qty(qty_311), empty, empty],
-            
-        ]
+            return [
+                [empty, cfg.BOQ_SECTION_CONCRETE_TITLE, empty, empty, empty, empty],
+                [empty, cfg.BOQ_SECTION_COLUMN_TITLE, empty, empty, empty, empty],
+                [cfg.BOQ_SECTION_COLUMN_CODE, desc_111, cfg.BOQ_SECTION_COLUMN_UNIT, self._fmt_qty(qty_111), empty, empty],
+                [empty, cfg.BOQ_SECTION_SLAB_TITLE, empty, empty, empty, empty],
+                [cfg.BOQ_SECTION_SLAB_CODE, desc_121, cfg.BOQ_SECTION_SLAB_UNIT, self._fmt_qty(qty_121), empty, empty],
+                [empty, cfg.BOQ_SECTION_MASONRY_TITLE, empty, empty, empty, empty],
+                [cfg.BOQ_SECTION_MASONRY_EXTERNAL_CODE, desc_210, cfg.BOQ_SECTION_MASONRY_UNIT, self._fmt_qty(qty_210), empty, empty],
+                [cfg.BOQ_SECTION_MASONRY_INTERNAL_CODE, desc_220, cfg.BOQ_SECTION_MASONRY_UNIT, self._fmt_qty(qty_220), empty, empty],
+                [empty, cfg.BOQ_SECTION_RAILING_TITLE, empty, empty, empty, empty],
+                [cfg.BOQ_SECTION_RAILING_CODE, desc_311, cfg.BOQ_SECTION_RAILING_UNIT, self._fmt_qty(qty_311), empty, empty],
+            ]
+        except Exception as error:
+            logger.exception("Failed in _build_boq_rows: %s", error)
+            raise
 
     def _build_table(self, rows: list[list[str]]) -> Table:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_build_table",
+            {"rows_count": len(rows) if isinstance(rows, list) else None},
+        )
         try:
             headers = list(cfg.BOQ_TABLE_HEADERS)
+
+            wrapped_headers = [self._cell_paragraph(h, self.table_header_style) for h in headers]
+            wrapped_rows = []
+            for row in rows:
+                description = str(row[1]) if len(row) > 1 else ""
+                is_section_title = bool(
+                    re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description)
+                    or re.match(cfg.BOQ_SECTION_TITLE_MINOR_REGEX, description)
+                )
+
+                wrapped_row = []
+                for col_idx, cell in enumerate(row):
+                    if is_section_title and col_idx == 1:
+                        wrapped_row.append(self._cell_paragraph(cell, self.table_section_style))
+                    else:
+                        wrapped_row.append(self._cell_paragraph(cell, self.table_body_style))
+                wrapped_rows.append(wrapped_row)
+
             table = Table(
-                [headers] + rows,
+                [wrapped_headers] + wrapped_rows,
                 repeatRows=cfg.BOQ_TABLE_REPEAT_ROWS,
                 colWidths=list(cfg.BOQ_TABLE_COL_WIDTHS),
             )
@@ -298,8 +458,6 @@ class BOQReport(Report):
                         ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
                         ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
                         ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
-                        ("FONTNAME", (0, 0), (-1, 0), self.font_name),
-                        ("FONTNAME", (0, 1), (-1, -1), cfg.BOQ_TABLE_BODY_FONT_NAME),
                         ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
                         ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
                         ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
@@ -309,21 +467,18 @@ class BOQReport(Report):
                 )
             )
 
-            # Bold only BOQ section titles and summary carry-forward line.
-            for row_index, row in enumerate(rows, start=1):
-                description = str(row[1]) if len(row) > 1 else ""
-                if (
-                    re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description)
-                    or re.match(cfg.BOQ_SECTION_TITLE_MINOR_REGEX, description)
-                ):
-                    table.setStyle(TableStyle([("FONTNAME", (1, row_index), (1, row_index), self.font_name)]))
-
             return table
         except Exception as error:
             logger.exception("Failed to build BOQ table: %s", error)
             raise
 
     def generate_pdf_report(self, data: list) -> bytes:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "generate_pdf_report",
+            {"data_count": len(data) if isinstance(data, list) else None},
+        )
         buffer = BytesIO()
         try:
             if data is None or not isinstance(data, list):
