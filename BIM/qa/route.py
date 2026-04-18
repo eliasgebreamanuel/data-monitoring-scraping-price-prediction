@@ -5,9 +5,34 @@ from fastapi.responses import JSONResponse, Response
 
 from .task_handler import TaskHandler
 from ..report.qa_report import QAReport
+from ..config import Config as cfg
 
 qa_router = APIRouter(prefix="/bim/qa", tags=["QA"])
 logger = logging.getLogger(__name__)
+
+
+def _normalize_phase_code(raw_phase: str) -> str:
+    """Normalize phase inputs (e.g. 'con', 'Cons') to known IFC phase codes."""
+    logger.info("%s.%s called with args=%s", "route", "_normalize_phase_code", {"raw_phase": raw_phase})
+    try:
+        if not raw_phase:
+            return ""
+
+        normalized = str(raw_phase).strip().upper()
+        if not normalized:
+            return ""
+
+        if normalized in cfg.IFC_PHASES:
+            return normalized
+
+        for phase_code in cfg.IFC_PHASES:
+            if normalized.startswith(phase_code):
+                return phase_code
+
+        return normalized
+    except Exception as error:
+        logger.exception("Error in _normalize_phase_code: %s", error)
+        raise
 
 
 @qa_router.post("/")
@@ -15,8 +40,13 @@ async def qa_root(request: Request):
     """
     Expects JSON payload and returns confirmation.
     """
-    data = await request.json()
-    return JSONResponse({"message": "Received QA POST request.", "payload": data})
+    logger.info("%s.%s called with args=%s", "route", "qa_root", {"path": str(request.url.path)})
+    try:
+        data = await request.json()
+        return JSONResponse({"message": "Received QA POST request.", "payload": data})
+    except Exception as error:
+        logger.exception("Error in qa_root: %s", error)
+        raise HTTPException(status_code=500, detail=f"Unexpected error in qa_root: {error}") from error
 
 
 @qa_router.post("/check")
@@ -26,6 +56,12 @@ async def check(request: Request, file: UploadFile = File(...)):
     binary response. 
     """
     route_path = f"{qa_router.prefix}/check"
+    logger.info(
+        "%s.%s called with args=%s",
+        "route",
+        "check",
+        {"route_path": route_path, "filename": file.filename if file else None},
+    )
 
     try:
         contents = await file.read()
@@ -47,12 +83,28 @@ async def check(request: Request, file: UploadFile = File(...)):
         uploaded_filename = file.filename or ""
         filename_stem = os.path.splitext(uploaded_filename)[0]
         filename_parts = filename_stem.split("_") if filename_stem else []
-        inferred_phase = filename_parts[1] if len(filename_parts) > 1 else ""
+        inferred_phase = ""
+        for part in filename_parts:
+            phase_candidate = _normalize_phase_code(part)
+            if phase_candidate in cfg.IFC_PHASES:
+                inferred_phase = phase_candidate
+                break
+
+        if not inferred_phase and len(filename_parts) > 1:
+            inferred_phase = _normalize_phase_code(filename_parts[1])
+
         inferred_version = ""
         for part in reversed(filename_parts):
             if part.lower().startswith("v") and part[1:].replace(".", "").isdigit():
                 inferred_version = part
                 break
+
+        header_phase = (
+            request.headers.get("x-phase")
+            or request.headers.get("phase")
+            or ""
+        )
+        resolved_phase = _normalize_phase_code(header_phase) or inferred_phase
 
         report_context = {
             "project": (
@@ -68,9 +120,7 @@ async def check(request: Request, file: UploadFile = File(...)):
                 or inferred_version
             ),
             "phase": (
-                request.headers.get("x-phase")
-                or request.headers.get("phase")
-                or inferred_phase
+                resolved_phase
             ),
         }
 

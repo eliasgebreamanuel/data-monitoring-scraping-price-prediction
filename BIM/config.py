@@ -26,7 +26,21 @@ class Config:
     })
     IFC_PHASES = ["CD","SD","DD","TD","IFC","CON","AB","RM"]
     
+    # Phase code to full meaning mapping
+    PHASE_MEANING_MAPPING = {
+        "CD": "Conceptual Design",
+        "SD": "Schematic Design",
+        "DD": "Design Development",
+        "TD": "Technical Design",
+        "IFC": "IFC Phase",
+        "CON": "Construction",
+        "AB": "As Built",
+        "RM": "Renovation/Maintenance",
+    }
+    
     IFC_DISCIPLINES = ["AR","ST","ME","EL","PL","ID"]
+    IFC_CLASS_GRID = "IfcGrid"
+    IFC_CLASS_ELEMENT = "IfcElement"
 
     IFC_ELEMENTS_DIMENSION_MAPPING = {
         "IfcWall": ["Length", "Width", "Height"],
@@ -41,6 +55,33 @@ class Config:
 
     VERSION_REGEX = r"v\d+"
     IFC_LOCATION = ["Int","Ext"]
+
+    QA_MODEL_MAX_SIZE_MB = 100
+
+    QA_LENGTH_UNIT_DIMENSIONS = (
+        "Length",
+        "Width",
+        "Height",
+        "Perimeter",
+        "Depth",
+        "Thickness",
+    )
+    QA_AREA_UNIT_DIMENSIONS = (
+        "Area",
+        "NetArea",
+        "GrossArea",
+        "CrossSectionArea",
+        "OuterSurfaceArea",
+        "GrossFootprintArea",
+        "NetSideArea",
+        "GrossSideArea",
+    )
+    QA_VOLUME_UNIT_DIMENSIONS = (
+        "Volume",
+        "NetVolume",
+        "GrossVolume",
+    )
+    QA_ERROR_NON_COMPUTABLE_QUANTITY = "Base quantities missing or non-computable"
 
     BLOCKER = 'BLOCKER'
     MAJOR = 'MAJOR'
@@ -212,6 +253,10 @@ class Config:
     BOQ_CONTEXT_VERSION_KEY = "version"
     BOQ_CONTEXT_PHASE_KEY = "phase"
 
+    QTO_CONTEXT_PROJECT_KEY = BOQ_CONTEXT_PROJECT_KEY
+    QTO_CONTEXT_VERSION_KEY = BOQ_CONTEXT_VERSION_KEY
+    QTO_CONTEXT_PHASE_KEY = BOQ_CONTEXT_PHASE_KEY
+
     BOQ_LOG_INFO_REQUEST_RECEIVED = "Received BOQ report request at route=%s filename=%s"
     BOQ_LOG_ERROR_EMPTY_UPLOAD = "Empty upload received at route=%s"
     BOQ_LOG_ERROR_UNSUPPORTED_EXTENSION = "Unsupported file extension '%s' at route=%s"
@@ -345,6 +390,13 @@ class Config:
     QA_CATEGORY_CATEGORIZATION = "categorization_qa_checks"
     QA_CATEGORY_GEOMETRY_DIMENSIONALITY = "geometry_dimensionality_qa_checks"
 
+    QA_TASK_RESPONSE_TASK_ID_KEY = "task_id"
+    QA_TASK_RESPONSE_NAME_KEY = "name"
+    QA_TASK_RESPONSE_STATUS_KEY = "status"
+    QA_TASK_RESPONSE_MESSAGE_KEY = "message"
+    QA_TASK_STATUS_ERROR = "error"
+    QA_TASK_INVALID_RESPONSE_MESSAGE = "Invalid response type"
+
     # QA colors (set once, use throughout)
     QA_COLOR_WHITE = colors.white
     QA_COLOR_BLACK = colors.black
@@ -373,10 +425,10 @@ class Config:
     QA_HEADER_TITLE_X = 30
     QA_HEADER_LABEL_PROJECT_X = 30
     QA_HEADER_LABEL_VERSION_X = 300
-    QA_HEADER_LABEL_PHASE_X = 380
-    QA_HEADER_VALUE_PROJECT_X = 92
-    QA_HEADER_VALUE_VERSION_X = 356
-    QA_HEADER_VALUE_PHASE_X = 436
+    QA_HEADER_LABEL_PHASE_X = 370
+    QA_HEADER_VALUE_PROJECT_X = 80
+    QA_HEADER_VALUE_VERSION_X = 343
+    QA_HEADER_VALUE_PHASE_X = 405
     QA_HEADER_VALUE_FONT_SIZE = 11
 
     QA_HEADER_TITLE_TEXT = "ILS BIM MODEL QUALITY & VALIDATION REPORT"
