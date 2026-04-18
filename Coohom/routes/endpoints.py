@@ -43,7 +43,7 @@ def _run(route_path: str, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
 
 @router.get(
     "/projects",
-    summary="Get Project Designs",
+    summary="Get Personal Project Designs",
 )
 async def list_i18n_design_projects(
     start: int = Query(0, ge=0, description="Pagination offset (Postman `start`)."),
@@ -61,8 +61,48 @@ async def list_i18n_design_projects(
         None,
         extra_params={"start": start, "num": num},
     )
+@router.get(
+    "/team-projects/tags",
+    summary="Get Team Project Tags/Folders",
+    description="Retrieve the list of folders (tags) available in Team Projects."
+)
+async def get_team_project_tags_endpoint():
+    """
+    Proxy: GET /global/i18n-design/team-projects/tags
+    Use this to find tagId values for the Search endpoint.
+    """
+    return _run(
+        f"{router.prefix}/team-projects/tags",
+        getters.get_team_project_tags,
+        None  # Passing None makes the getter use COOHOM_APP_UID from .env
+    )
+class TeamProjectSearchRequest(BaseModel):
+    tagId: str = Field(..., description="The Folder/Tag ID to search in")
+    includeChildrenTag: bool = Field(True, description="Whether to include sub-folders")
+    num: int = Field(20, ge=1, le=100, description="Number of results per page")
+    keyword: str | None = Field(None, description="Fuzzy search keyword for project name")
 
-
+@router.post(
+    "/team-projects/search",
+    summary="Get Team Projects",
+    description="Search for project details within specific Team project folders."
+)
+async def search_team_projects_endpoint(req: TeamProjectSearchRequest):
+    """
+    Proxy: POST /global/i18n-design/team-projects/search
+    This route fetches designs within a specific team folder (tagId).
+    """
+    logger.info("API Route: POST /team-projects/search called for tagId: %s", req.tagId)
+    
+    return _run(
+        f"{router.prefix}/team-projects/search",
+        getters.search_team_projects,
+        None,
+        tag_id=req.tagId,
+        include_children_tag=req.includeChildrenTag,
+        num=req.num,
+        keyword=req.keyword
+    )
 @router.get("/design/basic")
 async def get_project_basic_info(
     design_id: str = Query(
@@ -162,4 +202,24 @@ async def obtain_bom_from_project(
         f"{router.prefix}/design/bom",
         getters.global_i18n_design_bom_detail,
         listing_id,
+    )
+
+
+@router.get(
+    "/enterprise-projects",
+    summary="Enterprise Project Check",
+)
+async def list_enterprise_projects(
+    start: int = Query(0, ge=0, description="Pagination offset."),
+    num: int = Query(20, ge=1, le=50, description="Page size."),
+):
+    """
+    Proxy: lists enterprise/team designs via Coohom ``GET /global/i18n-design/enterprise-design/list``.
+    This helps you find the projects seen in the 'Team Projects' section of the browser.
+    """
+    return _run(
+        f"{router.prefix}/enterprise-projects",
+        getters.list_i18n_enterprise_projects,
+        None,
+        extra_params={"start": start, "num": num},
     )

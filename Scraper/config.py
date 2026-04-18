@@ -10,7 +10,8 @@ import logging
 # (wardrobes, sofas, …), each paginated to the last ``nav.pagination`` page. Alternatively set
 # ``listing_hub_path`` (e.g. ``/en/outdoor``) to discover links from the hub HTML, or a single
 # ``listing_path`` for one category only.
-# Natuzzi: listing_paths = two categories (2 pages); site uses Cloudflare, bot uses undetected-chromedriver.
+# Natuzzi: non-empty ``listing_paths`` is used first (Tomassini-style). Site uses Cloudflare;
+# bot uses FlareSolverr or undetected-chromedriver. Listings may use "Load more" (browser) and/or ``/p/N`` (Flare).
 SUPPLIER_WEBSITES = [
     {
         "name": "tomassini_wardrobes",
@@ -36,11 +37,37 @@ SUPPLIER_WEBSITES = [
     {
         "name": "natuzzi_editions",
         "base_url": "https://www.natuzzi.com",
-        "landing_path": "/it/it/natuzzi-italia",
-        "listing_path": "/it/it/shop/natuzzi-italia/na-living-divani",
+        "landing_path": "/us/en/natuzzi-italia",
+        "listing_path": "/us/en/shop/natuzzi-italia/na-living-armchairs",
         "listing_paths": [
-            "/it/it/shop/natuzzi-italia/na-living-divani",
-            "/it/it/shop/natuzzi-italia/na-dining-tavoli",
+            "/us/en/shop/natuzzi-italia/na-living-sofas-sectionals",
+            "/us/en/shop/natuzzi-italia/na-living-sleeper-sofas",
+            "/us/en/shop/natuzzi-italia/na-living-armchairs",
+            "/us/en/shop/natuzzi-italia/na-living-systems-bookcases",
+            "/us/en/shop/natuzzi-italia/na-living-coffee-tables-consoles",
+            "/us/en/shop/natuzzi-italia/na-living-lighting",
+            "/us/en/shop/natuzzi-italia/na-living-home-textile",
+            "/us/en/shop/natuzzi-italia/na-living-ottomans",
+            "/us/en/shop/natuzzi-italia/na-dining-tables",
+            "/us/en/shop/natuzzi-italia/na-dining-chairs",
+            "/us/en/shop/natuzzi-italia/na-dining-sideboards-storage",
+            "/us/en/shop/natuzzi-italia/na-dining-mirrors",
+            "/us/en/shop/natuzzi-italia/na-dining-lighting",
+            "/us/en/shop/natuzzi-italia/na-dining-home-textile",
+            "/us/en/shop/natuzzi-italia/na-bedroom-beds",
+            "/us/en/shop/natuzzi-italia/na-bedroom-ottomans-benches",
+            "/us/en/shop/natuzzi-italia/na-bedroom-bedside-tables",
+            "/us/en/shop/natuzzi-italia/na-bedroom-dressers-chests",
+            "/us/en/shop/natuzzi-italia/na-bedroom-desks-storage",
+            "/us/en/shop/natuzzi-italia/na-bedroom-lighting",
+            "/us/en/shop/natuzzi-italia/na-bedroom-mirrors-clocks",
+            "/us/en/shop/natuzzi-italia/na-bedroom-home-textile",
+            "/us/en/shop/natuzzi-italia/na-bedroom-valet-armchair",
+            "/us/en/shop/natuzzi-italia/na-decor-lighting",
+            "/us/en/shop/natuzzi-italia/na-decor-accessories",
+            "/us/en/shop/natuzzi-italia/na-decor-home-textile",
+            "/us/en/shop/natuzzi-italia/na-decor-scents-candles",
+            "/us/en/shop/natuzzi-italia/na-decor-mirrors-clocks",
         ],
     },
 ]
@@ -78,8 +105,9 @@ TOMASSINI_LISTING_MAX_PAGES_CAP = 0
 
 NATUZZI_DELAY_AFTER_LOAD_SEC = 4.0
 NATUZZI_DELAY_BETWEEN_REQUESTS_SEC = 4.0
-FLARESOLVERR_MAX_TIMEOUT_MS = 60000
-FLARESOLVERR_HTTP_TIMEOUT_SEC = 65
+# Natuzzi / Cloudflare can exceed 60s inside FlareSolverr; HTTP client must stay open longer.
+FLARESOLVERR_MAX_TIMEOUT_MS = 120000
+FLARESOLVERR_HTTP_TIMEOUT_SEC = 150
 CLOUDFLARE_BLOCK_PAGE_MAX_HTML_LEN = 15000
 
 # --- Natuzzi parser (no hardcoded literals in natuzzi_parsers.py) ---
@@ -173,7 +201,10 @@ NATUZZI_PRICE_SELECTORS = (
     "[class*='price']",
     "[class*='Price']",
 )
-NATUZZI_PRICE_REGEX = r"[\d.,]+\s*€|€\s*[\d.,]+|eur|prezzo"
+NATUZZI_PRICE_REGEX = (
+    r"[\d.,]+\s*€|€\s*[\d.,]+|eur|prezzo|"
+    r"\$[\d,]+(?:\.\d{2})?|[\d,]+\s*\$|usd"
+)
 NATUZZI_PRICE_EMPTY_REGEX = r"^[0€\s.,]*$"
 NATUZZI_PRICE_ON_REQUEST_REGEX = r"prezzo su richiesta|price on request|configure|configura"
 NATUZZI_PRICE_ON_REQUEST_LABEL = "Price on request"
@@ -196,3 +227,11 @@ NATUZZI_SKU_SELECTORS = (
     'meta[property="product:id"]',
 )
 NATUZZI_SKU_ATTRS = ("value", "content", "data-product-id")
+
+# Natuzzi listing: "Load more" (Selenium) and /p/N pagination (FlareSolverr or extra driver pages)
+NATUZZI_LOAD_MORE_XPATH = "//button[.//span[normalize-space()='Load more']]"
+NATUZZI_LOAD_MORE_MAX_CLICKS = 80
+NATUZZI_LOAD_MORE_PAUSE_SEC = 2.0
+NATUZZI_LISTING_MAX_PAGINATION_PAGES = 40  # max extra /p/N URLs to fetch after the listing root
+NATUZZI_LANDING_MAX_CATEGORY_LINKS = 0  # 0 = no cap when using landing discovery
+NATUZZI_LISTING_PATHS_MAX = 0  # 0 = use all entries in listing_paths

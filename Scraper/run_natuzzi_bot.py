@@ -1,7 +1,19 @@
 """
 Run Natuzzi scraper.
 Output: output/natuzzi_editions.csv
-Use --headed to show browser window if headless is still blocked.
+
+Prerequisites (venv): pip install -r Scraper/requirements.txt
+Either Chrome/Chromium + Selenium, or a running FlareSolverr:
+
+  export FLARESOLVERR_URL=http://127.0.0.1:8191/v1
+  docker run -d --name flaresolverr -p 8191:8191 ghcr.io/flaresolverr/flaresolverr:latest
+
+If Natuzzi times out, raise limits (optional):
+
+  export FLARESOLVERR_MAX_TIMEOUT_MS=180000
+  export FLARESOLVERR_HTTP_TIMEOUT_SEC=200
+
+Use --headed to show the browser (default). Use --headless to hide it (may be blocked more often).
 """
 
 import argparse
@@ -38,6 +50,9 @@ def main() -> None:
         products = bot.execute()
         path = write_products_csv(products, supplier_key)
         print(f"Done. Wrote {len(products)} products to {path}")
+    except KeyboardInterrupt:
+        logging.info("Interrupted by user; partial CSV may be missing.")
+        raise SystemExit(130) from None
     finally:
         bot.stop()
 

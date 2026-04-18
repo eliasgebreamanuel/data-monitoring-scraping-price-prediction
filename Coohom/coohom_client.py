@@ -32,12 +32,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, FrozenSet, Mapping
 
+from Coohom import config as _coohom_cfg
+
 logger = logging.getLogger(__name__)
 
-try:
-    from . import config as _coohom_cfg
-except ImportError:
-    import config as _coohom_cfg
+# try:
+#     from . import config as _coohom_cfg
+# except ImportError:
+#     import config as _coohom_cfg
 
 _COOHOM_PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -1060,3 +1062,20 @@ class CoohomClient:
             sign_style=style,
             open_platform_sign_exclude=excl,
         )
+
+
+
+    def search_global_i18n_team_projects(self, appuid: str, data: dict) -> CoohomResponse:
+            """
+            POST /global/i18n-design/team-projects/search
+            """
+            logger.info("CoohomClient: search_team_projects starting for appuid=%s", appuid)
+            
+            # FIX: Ensure this is SEARCH, not TAGS
+            return self.post(
+                _coohom_cfg.HTTP_PATH_TEAM_PROJECT_SEARCH, 
+                params={"appuid": appuid.strip()},
+                json_body=data,
+                api_base=_global_i18n_api_base(),
+                sign_style="i18n"
+            )

@@ -46,6 +46,7 @@ API_COOHOM_HOST_MARKER = "api.coohom.com"
 # --- Default HTTP paths for ``coohom_client`` (per-route env overrides may still apply) ---
 
 HTTP_PATH_TEAM_PROJECT_TAGS = "/global/i18n-design/team-projects/tags"
+HTTP_PATH_TEAM_PROJECT_SEARCH = "/global/i18n-design/team-projects/search"
 HTTP_PATH_TEAM_PROJECT_TAG_RELATION = "/global/i18n-design/team-projects/project-tag-relation"
 HTTP_PATH_ENTERPRISE_REGISTER = "/global/i18n-user/enterprise-register"
 HTTP_PATH_GLOBAL_DESIGN = "/global/design"

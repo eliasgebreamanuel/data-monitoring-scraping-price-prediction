@@ -5,7 +5,9 @@ python-multipart
 pandas
 reportlab
 pytest
-bs4
+beautifulsoup4
+selenium
+undetected-chromedriver
 requests
 psycopg[binary]
 python-dotenv
