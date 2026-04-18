@@ -1,0 +1,20 @@
+# Set the default behavior to have all text files normalized to LF in the repo
+* text=auto
+
+# Explicitly declare text files you want to always be LF (one per line!)
+*.py text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.env text eol=lf
+*.csv text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Denote all files that are truly binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
