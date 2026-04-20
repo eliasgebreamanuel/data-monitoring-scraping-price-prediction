@@ -387,6 +387,44 @@ def test_bom_listing_init_empty_design_id_raises() -> None:
         client.bom_listing_init("   ")
 
 
+@patch("coohom_client.urllib.request.urlopen")
+def test_global_listing_init_uses_api_coohom_and_design_id(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0","d":"LID-GLOBAL"}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        r = client.global_listing_init("DES-G1")
+    assert r.data == "LID-GLOBAL"
+    req = mock_urlopen.call_args[0][0]
+    assert "https://api.coohom.com/global/listing/init" in req.full_url.replace("%2F", "/")
+    assert "design_id=DES-G1" in req.full_url
+
+
+def test_global_listing_init_empty_design_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.global_listing_init("  ")
+
+
+@patch("coohom_client.urllib.request.urlopen")
+def test_global_i18n_design_bom_uses_listing_id_i18n_sign(mock_urlopen: MagicMock) -> None:
+    mock_urlopen.return_value = _urlopen_context_ok(b'{"c":"0","d":[]}')
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with patch("coohom_client.time.time", return_value=0.0):
+        client.global_i18n_design_bom("LID-99")
+    req = mock_urlopen.call_args[0][0]
+    assert "global/i18n-design/bom" in req.full_url
+    assert "listing_id=LID-99" in req.full_url
+    assert "appuid=" not in req.full_url
+    assert "appkey=kid" in req.full_url
+    assert "sign=" in req.full_url
+
+
+def test_global_i18n_design_bom_empty_listing_id_raises() -> None:
+    client = cc.CoohomClient(_sample_key_secret_config())
+    with pytest.raises(cc.CoohomConfigError, match="non-empty id"):
+        client.global_i18n_design_bom("  ")
+
+
 def test_bom_listing_methods_empty_listing_id_raises() -> None:
     client = cc.CoohomClient(_sample_key_secret_config())
     with pytest.raises(cc.CoohomConfigError, match="non-empty id"):

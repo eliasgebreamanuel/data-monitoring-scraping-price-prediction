@@ -32,12 +32,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, FrozenSet, Mapping
 
+from Coohom import config as _coohom_cfg
+
 logger = logging.getLogger(__name__)
 
-try:
-    from . import config as _coohom_cfg
-except ImportError:
-    import config as _coohom_cfg
+# try:
+#     from . import config as _coohom_cfg
+# except ImportError:
+#     import config as _coohom_cfg
 
 _COOHOM_PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -776,6 +778,113 @@ class CoohomClient:
             open_platform_sign_exclude=excl,
         )
 
+    def list_global_i18n_design_projects(
+        self,
+        appuid: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+    ) -> CoohomResponse:
+        """
+        Global API — paginated design list (``GET /global/i18n-design/list`` on ``api.coohom.com``).
+
+        Postman **i18n-design list**: ``sign`` = ``MD5(secret+appkey+appuid+timestamp)`` (``i18n_appuid``).
+        Override path with ``COOHOM_PATH_GLOBAL_I18N_DESIGN_LIST``. Query: ``appuid``, ``start``, ``num``
+        (``num`` clamped to 1–50; defaults ``start=0``, ``num=20``).
+        """
+        load_env()
+        path = (
+            os.environ.get("COOHOM_PATH_GLOBAL_I18N_DESIGN_LIST", "").strip()
+            or _coohom_cfg.HTTP_PATH_GLOBAL_I18N_DESIGN_LIST
+        )
+        merged: dict[str, Any] = dict(params or {})
+        if appuid and "appuid" not in merged:
+            merged["appuid"] = appuid
+        if "start" not in merged:
+            merged["start"] = 0
+        if "num" not in merged:
+            merged["num"] = 20
+        try:
+            start_i = int(merged["start"])
+            merged["start"] = max(start_i, 0)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Coohom client: list_global_i18n_design_projects invalid start=%r; using 0",
+                merged.get("start"),
+            )
+            merged["start"] = 0
+        try:
+            n = int(merged["num"])
+            merged["num"] = min(max(n, 1), 50)
+        except (TypeError, ValueError):
+            logger.warning(
+                "Coohom client: list_global_i18n_design_projects invalid num=%r; using 20",
+                merged.get("num"),
+            )
+            merged["num"] = 20
+        base = _global_i18n_api_base()
+        logger.info(
+            "Coohom client: list_global_i18n_design_projects host=%r path=%r start=%s num=%s "
+            "sign_style=i18n_appuid",
+            base,
+            path,
+            merged.get("start"),
+            merged.get("num"),
+        )
+        logger.debug(
+            "Coohom client: list_global_i18n_design_projects extra_query_keys=%s",
+            sorted(k for k in merged if k not in ("appuid", "start", "num")),
+        )
+        return self.get(
+            path,
+            params=merged,
+            api_base=base,
+            sign_style="i18n_appuid",
+        )
+
+    def global_listing_init(self, design_id: str) -> CoohomResponse:
+        """
+        Global API — ``GET /global/listing/init?design_id=...`` on ``api.coohom.com``.
+
+        On success envelope ``d`` is typically the listing id string for :meth:`global_i18n_design_bom`.
+        Signing: ``i18n`` (``MD5(secret+appkey+timestamp)``), matching many Postman setups without
+        ``appuid`` on this path. Override path with ``COOHOM_PATH_GLOBAL_LISTING_INIT``.
+        """
+        did = _require_non_empty_id("global_listing_init", design_id)
+        load_env()
+        path = (
+            os.environ.get("COOHOM_PATH_GLOBAL_LISTING_INIT", "").strip()
+            or _coohom_cfg.HTTP_PATH_GLOBAL_LISTING_INIT
+        )
+        logger.info("Coohom client: global_listing_init path=%r design_id=%r", path, did)
+        return self.get(
+            path,
+            params={"design_id": did},
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
+    def global_i18n_design_bom(self, listing_id: str) -> CoohomResponse:
+        """
+        Global API — ``GET /global/i18n-design/bom?listing_id=...`` on ``api.coohom.com``.
+
+        Full BOM (rooms with ``softOutfits`` / ``hardOutfits``). Signing: ``i18n``
+        (``MD5(secret+appkey+timestamp)``); query carries ``listing_id`` only (Postman-style).
+        Override path with ``COOHOM_PATH_GLOBAL_I18N_DESIGN_BOM``.
+        """
+        lid = _require_non_empty_id("global_i18n_design_bom", listing_id)
+        load_env()
+        path = (
+            os.environ.get("COOHOM_PATH_GLOBAL_I18N_DESIGN_BOM", "").strip()
+            or _coohom_cfg.HTTP_PATH_GLOBAL_I18N_DESIGN_BOM
+        )
+        logger.info("Coohom client: global_i18n_design_bom path=%r listing_id=%r sign_style=i18n", path, lid)
+        return self.get(
+            path,
+            params={"listing_id": lid},
+            api_base=_global_i18n_api_base(),
+            sign_style="i18n",
+        )
+
     def get_design_basic_v2(self, design_id: str) -> CoohomResponse:
         """
         Design summary (JSON envelope ``c`` / ``d``). Default path matches getters docstring;
@@ -953,3 +1062,20 @@ class CoohomClient:
             sign_style=style,
             open_platform_sign_exclude=excl,
         )
+
+
+
+    def search_global_i18n_team_projects(self, appuid: str, data: dict) -> CoohomResponse:
+            """
+            POST /global/i18n-design/team-projects/search
+            """
+            logger.info("CoohomClient: search_team_projects starting for appuid=%s", appuid)
+            
+            # FIX: Ensure this is SEARCH, not TAGS
+            return self.post(
+                _coohom_cfg.HTTP_PATH_TEAM_PROJECT_SEARCH, 
+                params={"appuid": appuid.strip()},
+                json_body=data,
+                api_base=_global_i18n_api_base(),
+                sign_style="i18n"
+            )

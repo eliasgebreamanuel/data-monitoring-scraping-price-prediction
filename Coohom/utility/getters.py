@@ -10,39 +10,29 @@ textures) are taken from the basic payload when present; override paths via
 environment variables if your Open Platform contract lists separate endpoints.
 """
 
+
+
+
 from __future__ import annotations
 
 import logging
 import os
 from typing import Any, Iterable, Mapping, Sequence
 
+# We must include the folder name 'Coohom' so Python can find the files
+from Coohom.coohom_client import CoohomClient, CoohomRequestError, CoohomResponse, load_env
+from Coohom.config import (
+    MATERIALS_SCHEMA,
+    MATERIALS_SKU_COLUMN,
+    MATERIALS_TABLE,
+    PATH_FLOOR_PLAN,
+    PATH_MODEL_LIST,
+    PATH_MODEL_PRODUCT,
+    PATH_RENDER_STATUS,
+    PATH_TEXTURES,
+)
+
 logger = logging.getLogger(__name__)
-
-try:
-    from ..coohom_client import CoohomClient, CoohomResponse, load_env
-    from ..config import (
-        MATERIALS_SCHEMA,
-        MATERIALS_SKU_COLUMN,
-        MATERIALS_TABLE,
-        PATH_FLOOR_PLAN,
-        PATH_MODEL_LIST,
-        PATH_MODEL_PRODUCT,
-        PATH_RENDER_STATUS,
-        PATH_TEXTURES,
-    )
-except ImportError:
-    from coohom_client import CoohomClient, CoohomResponse, load_env
-    from config import (
-        MATERIALS_SCHEMA,
-        MATERIALS_SKU_COLUMN,
-        MATERIALS_TABLE,
-        PATH_FLOOR_PLAN,
-        PATH_MODEL_LIST,
-        PATH_MODEL_PRODUCT,
-        PATH_RENDER_STATUS,
-        PATH_TEXTURES,
-    )
-
 
 class CoohomGetterError(RuntimeError):
     """Business or HTTP failure from a Coohom Open API call."""
@@ -144,6 +134,123 @@ def list_user_design_projects(
             None,
         )
     return _unwrap(_client(client).list_global_design_projects(uid, params=extra_params))
+
+
+def list_i18n_design_projects(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    List designs via ``GET /global/i18n-design/list`` (``api.coohom.com``).
+
+    Signing matches Postman **i18n-design list**: ``MD5(secret+appkey+appuid+timestamp)``.
+    Pass ``appuid`` or set ``COOHOM_APP_UID``. Pagination: ``extra_params`` may include ``start``, ``num`` (max 50).
+    """
+    used_param = bool(appuid is not None and str(appuid).strip())
+    if not used_param:
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    if not uid:
+        logger.warning(
+            "Coohom getter: list_i18n_design_projects missing appuid and COOHOM_APP_UID",
+        )
+        _raise_getter(
+            "Provide appuid or set COOHOM_APP_UID in the environment.",
+            None,
+        )
+
+    ep = dict(extra_params) if extra_params else {}
+    if "start" in ep:
+        try:
+            start_i = int(ep["start"])
+        except (TypeError, ValueError):
+            _raise_getter(
+                "list_i18n_design_projects: start must be an integer.",
+                None,
+            )
+        if start_i < 0:
+            _raise_getter(
+                f"list_i18n_design_projects: start must be >= 0, got {start_i!r}.",
+                None,
+            )
+    if "num" in ep:
+        try:
+            num_i = int(ep["num"])
+        except (TypeError, ValueError):
+            _raise_getter(
+                "list_i18n_design_projects: num must be an integer.",
+                None,
+            )
+        if num_i < 1 or num_i > 50:
+            _raise_getter(
+                f"list_i18n_design_projects: num must be between 1 and 50, got {num_i!r}.",
+                None,
+            )
+
+    logger.info(
+        "Coohom getter: list_i18n_design_projects begin appuid_len=%s appuid_from=%s extra_keys=%s",
+        len(uid),
+        "parameter" if used_param else "environment",
+        sorted(ep.keys()),
+    )
+    logger.debug(
+        "Coohom getter: list_i18n_design_projects pagination raw start=%r num=%r other=%s",
+        ep.get("start", "(default)"),
+        ep.get("num", "(default)"),
+        {k: ep[k] for k in ep if k not in ("start", "num")},
+    )
+
+    c = _client(client)
+    logger.debug(
+        "Coohom getter: list_i18n_design_projects invoking client.list_global_i18n_design_projects",
+    )
+    try:
+        resp = c.list_global_i18n_design_projects(uid, params=ep if ep else None)
+        logger.debug(
+            "Coohom getter: list_i18n_design_projects raw HTTP status=%s envelope_c=%r envelope_m=%r",
+            resp.status_code,
+            resp.raw.get("c"),
+            (resp.raw.get("m") if resp.raw.get("m") is not None else "")[:500],
+        )
+
+        data = _unwrap(resp)
+    except CoohomRequestError:
+        logger.exception(
+            "Coohom getter: list_i18n_design_projects transport failed (appuid_from=%s)",
+            "parameter" if used_param else "environment",
+        )
+        raise
+    logger.debug(
+        "Coohom getter: list_i18n_design_projects after_unwrap d_is_dict=%s",
+        isinstance(data, dict),
+    )
+    if isinstance(data, dict):
+        result = data.get("result")
+        n_results = len(result) if isinstance(result, list) else None
+        if result is not None and not isinstance(result, list):
+            logger.warning(
+                "Coohom getter: list_i18n_design_projects d['result'] is not a list (type=%s)",
+                type(result).__name__,
+            )
+        logger.info(
+            "Coohom getter: list_i18n_design_projects OK count=%r hasMore=%r totalCount=%r result_len=%s",
+            data.get("count"),
+            data.get("hasMore"),
+            data.get("totalCount"),
+            n_results,
+        )
+        logger.debug(
+            "Coohom getter: list_i18n_design_projects response d keys=%s",
+            list(data.keys())[:30],
+        )
+    else:
+        logger.info(
+            "Coohom getter: list_i18n_design_projects OK d type=%s",
+            type(data).__name__,
+        )
+    return data
 
 
 def enterprise_register_user(
@@ -460,6 +567,59 @@ def obtain_bom_from_project(
     return detail
 
 
+def global_listing_init_for_bom(
+    design_id: str,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    Global API — ``GET /global/listing/init`` on ``api.coohom.com``.
+
+    On success, unwrapped ``d`` is typically the **listing id** string for :func:`global_i18n_design_bom_detail`.
+    """
+    pid = str(design_id).strip()
+    if not pid:
+        _raise_getter(
+            "global_listing_init_for_bom requires a non-empty design_id.",
+            None,
+        )
+    logger.info("Coohom getter: global_listing_init_for_bom design_id=%r", pid)
+    c = _client(client)
+    try:
+        return _unwrap(c.global_listing_init(pid))
+    except CoohomRequestError:
+        logger.exception("Coohom getter: global_listing_init_for_bom transport failed design_id=%r", pid)
+        raise
+
+
+def global_i18n_design_bom_detail(
+    listing_id: str,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    Global API — ``GET /global/i18n-design/bom`` on ``api.coohom.com`` (full BOM per room).
+
+    Uses ``i18n`` signing with ``listing_id`` only (same as typical Postman; no ``appuid`` query).
+    """
+    lid = str(listing_id).strip()
+    if not lid:
+        _raise_getter(
+            "global_i18n_design_bom_detail requires a non-empty listing_id.",
+            None,
+        )
+    logger.info("Coohom getter: global_i18n_design_bom_detail listing_id=%r", lid)
+    c = _client(client)
+    try:
+        return _unwrap(c.global_i18n_design_bom(lid))
+    except CoohomRequestError:
+        logger.exception(
+            "Coohom getter: global_i18n_design_bom_detail transport failed listing_id=%r",
+            lid,
+        )
+        raise
+
+
 def _first_key(d: Mapping[str, Any], keys: Sequence[str]) -> Any:
     for k in keys:
         if k in d and d[k] is not None:
@@ -630,3 +790,120 @@ def validate_interior_assets(
             len(skus),
         )
     return {"checked": skus, "found": sorted(found_rows), "missing": missing}
+
+
+# In Coohom/utility/getters.py
+
+def list_i18n_enterprise_projects(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    Business logic wrapper for enterprise projects.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    
+    if not uid:
+        _raise_getter("Provide appuid or set COOHOM_APP_UID in the environment.", None)
+
+    ep = dict(extra_params) if extra_params else {}
+    c = _client(client)
+    
+    # This now calls the method we just added to the class above
+    return _unwrap(c.list_global_i18n_enterprise_projects(uid, params=ep if ep else None))
+
+def get_team_project_tags(
+    appuid: str | None = None,
+    *,
+    client: CoohomClient | None = None,
+) -> Any:
+    """
+    Business logic to retrieve Team Project folder tags.
+    Matches Postman 'Get Team Project Tags'.
+    """
+    if appuid is None or str(appuid).strip() == "":
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    
+    # Even if uid is empty, the client will handle the request for 'sign-on' style
+    logger.info("Coohom getter: get_team_project_tags | appuid=%s", uid)
+    
+    c = _client(client)
+    try:
+        resp = c.get_team_project_tags(uid)
+        return _unwrap(resp)
+    except Exception:
+        logger.exception("Coohom getter: get_team_project_tags transport failed")
+        raise
+def search_team_projects(
+    appuid: str | None = None,
+    *,
+    tag_id: str,
+    include_children_tag: bool = True,
+    num: int = 20,
+    keyword: str | None = None,
+    client: CoohomClient | None = None,
+    extra_params: Mapping[str, Any] | None = None,
+) -> Any:
+    """
+    Search team projects via ``POST /global/i18n-design/team-projects/search``.
+    
+    Logging logic follows existing standards. 
+    Sign excludes appuid from hash but includes it in URL query.
+    """
+    used_param = bool(appuid is not None and str(appuid).strip())
+    if not used_param:
+        load_env()
+    uid = (appuid or os.environ.get("COOHOM_APP_UID") or "").strip()
+    
+    if not uid:
+        logger.error("Coohom getter: search_team_projects CRITICAL - missing appuid")
+        _raise_getter("Provide appuid or set COOHOM_APP_UID in environment.", None)
+
+    # Prepare Request Body
+    body = {
+        "tagId": tag_id,
+        "includeChildrenTag": include_children_tag,
+        "num": num
+    }
+    if keyword:
+        body["keyword"] = keyword
+    
+    # Merge any extra body params if provided
+    if extra_params:
+        body.update(extra_params)
+
+    logger.info(
+        "Coohom getter: search_team_projects start | appuid=%s | tagId=%s | num=%d",
+        uid, tag_id, num
+    )
+
+    c = _client(client)
+    try:
+        logger.debug("Coohom getter: search_team_projects invoking client with body: %s", body)
+        resp = c.search_global_i18n_team_projects(uid, data=body)
+        
+        logger.debug(
+            "Coohom getter: search_team_projects raw HTTP %s | c=%r | m=%r",
+            resp.status_code, resp.raw.get("c"), resp.raw.get("m")
+        )
+
+        data = _unwrap(resp)
+    except Exception:
+        logger.exception("Coohom getter: search_team_projects transport failed")
+        raise
+
+    if isinstance(data, dict):
+        results = data.get("result", [])
+        logger.info(
+            "Coohom getter: search_team_projects SUCCESS | returned_count=%d | totalCount=%s | hasMore=%s",
+            len(results) if isinstance(results, list) else 0,
+            data.get("totalCount"),
+            data.get("hasMore")
+        )
+    
+    return data

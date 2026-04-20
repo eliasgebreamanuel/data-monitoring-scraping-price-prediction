@@ -33,7 +33,7 @@ def _normalise_url(url: str, base_url: str) -> str:
 
 
 def _is_product_url(href: str, base_url: str) -> bool:
-    """True if href looks like a product detail URL (not a category)."""
+    """True if href looks like a product detail URL (not a category or listing ``/p/N`` pager)."""
     if not href or config.NATUZZI_URL_PATH_SHOP not in href:
         return False
     full = urljoin(base_url, href)
@@ -43,7 +43,29 @@ def _is_product_url(href: str, base_url: str) -> bool:
         return False
     idx = parts.index(config.NATUZZI_PATH_SEGMENT_SHOP)
     after_shop = parts[idx + 1 :]
+    # Listing pagination looks like .../na-living-lighting/p/2 (not a PDP)
+    if len(after_shop) >= 2 and after_shop[-2] == "p" and after_shop[-1].isdigit():
+        return False
     return len(after_shop) >= config.NATUZZI_PRODUCT_URL_MIN_SEGMENTS_AFTER_SHOP
+
+
+def _name_fallback_from_url(product_url: str) -> str:
+    """Title-case slug from URL when headings are empty (Tomassini-style)."""
+    slug = (product_url or "").rstrip("/").split("/")[-1]
+    if not slug or slug.isdigit():
+        return ""
+    return slug.replace("-", " ").strip().title()
+
+
+def listing_page_has_load_more_button(html: str) -> bool:
+    """True if HTML still contains a visible ``Load more`` pattern (FlareSolverr cannot click it)."""
+    if not (html or "").strip():
+        return False
+    soup = BeautifulSoup(html, "html.parser")
+    for btn in soup.find_all("button"):
+        if "load more" in _text(btn).lower():
+            return True
+    return False
 
 
 def parse_landing_page(html: str, base_url: str) -> list[dict]:
@@ -94,10 +116,55 @@ def parse_listing_page(html: str, base_url: str) -> list[dict]:
     return results
 
 
+def parse_listing_pagination_urls(html: str, listing_url: str, base_url: str) -> list[str]:
+    """
+    Natuzzi listing pages may expose numbered URLs ``.../category/p/N`` in the footer nav.
+    Returns ordered unique URLs ``[root, root/p/2, ...]`` where ``root`` has no ``/p/N`` suffix.
+    """
+    listing_url = (listing_url or "").split("#")[0].strip()
+    if not listing_url:
+        return []
+    parsed = urlparse(listing_url)
+    path = (parsed.path or "").rstrip("/")
+    path_no_page = re.sub(r"/p/\d+$", "", path, flags=re.I) or "/"
+    if not path_no_page.startswith("/"):
+        path_no_page = "/" + path_no_page.lstrip("/")
+    if parsed.netloc:
+        root = f"{parsed.scheme}://{parsed.netloc}{path_no_page}"
+    else:
+        root = _normalise_url(path_no_page, base_url)
+
+    prefix = path_no_page.rstrip("/")
+    by_n: dict[int, str] = {}
+    soup = BeautifulSoup(html, "html.parser")
+    for a in soup.find_all("a", href=True):
+        href = (a.get("href") or "").split("#")[0].strip()
+        if not href:
+            continue
+        full = urljoin(base_url, href)
+        fp = urlparse(full)
+        pth = (fp.path or "").rstrip("/")
+        m = re.match(re.escape(prefix) + r"/p/(\d+)$", pth, re.I)
+        if not m:
+            continue
+        n = int(m.group(1))
+        if n <= 1:
+            continue
+        canon = f"{fp.scheme}://{fp.netloc}{pth}" if fp.netloc else _normalise_url(pth, base_url)
+        by_n[n] = canon
+    out = [root]
+    for n in sorted(by_n):
+        out.append(by_n[n])
+    if len(out) > 1:
+        logger.info("Parsed Natuzzi listing pagination: %d page URLs", len(out))
+    return out
+
+
 def parse_detail_page(html: str, product_url: str) -> Product | None:
     """
-    Parse a Natuzzi product detail page into a Product. Returns None if any
-    required field cannot be extracted.
+    Parse a Natuzzi product detail page into a Product (Tomassini-style leniency):
+    missing dimension, price, gallery images, or long description become empty strings / [];
+    returns None only when there is no usable identity (no name and no SKU from URL).
     """
     soup = BeautifulSoup(html, "html.parser")
 
@@ -118,8 +185,7 @@ def parse_detail_page(html: str, product_url: str) -> Product | None:
                 name = t
                 break
     if not name:
-        logger.warning("Natuzzi detail missing name: %s", product_url)
-        return None
+        name = _name_fallback_from_url(product_url)
 
     description = ""
     for sel in config.NATUZZI_DESCRIPTION_SELECTORS:
@@ -135,8 +201,7 @@ def parse_detail_page(html: str, product_url: str) -> Product | None:
         if len(body) > config.NATUZZI_DESCRIPTION_FALLBACK_MIN_BODY_LEN:
             description = body[: config.NATUZZI_DESCRIPTION_FALLBACK_MAX_LEN].strip()
     if not description:
-        logger.warning("Natuzzi detail missing description: %s", product_url)
-        return None
+        logger.debug("Natuzzi detail no description text: %s", product_url)
 
     dimension = ""
     body_text = soup.get_text()
@@ -262,8 +327,7 @@ def parse_detail_page(html: str, product_url: str) -> Product | None:
                     if len(dimension) > config.NATUZZI_DIMENSION_MIN_STR_LEN:
                         break
     if not dimension:
-        logger.warning("Natuzzi detail missing dimension: %s", product_url)
-        return None
+        logger.debug("Natuzzi detail no dimension text: %s", product_url)
 
     unit_price = ""
     for sel in config.NATUZZI_PRICE_SELECTORS:
@@ -277,8 +341,8 @@ def parse_detail_page(html: str, product_url: str) -> Product | None:
         if re.search(config.NATUZZI_PRICE_ON_REQUEST_REGEX, body_text, re.I):
             unit_price = config.NATUZZI_PRICE_ON_REQUEST_LABEL
         else:
-            logger.warning("Natuzzi detail missing or zero unit_price: %s", product_url)
-            return None
+            unit_price = ""
+            logger.debug("Natuzzi detail no list price: %s", product_url)
 
     material_images: list[str] = []
     seen_img: set[str] = set()
@@ -299,8 +363,7 @@ def parse_detail_page(html: str, product_url: str) -> Product | None:
         if material_images:
             break
     if not material_images:
-        logger.warning("Natuzzi detail missing material_images: %s", product_url)
-        return None
+        logger.debug("Natuzzi detail no gallery images: %s", product_url)
 
     sku = ""
     path = urlparse(product_url).path.strip("/")
@@ -314,7 +377,10 @@ def parse_detail_page(html: str, product_url: str) -> Product | None:
             if sku:
                 break
     if not sku:
-        logger.warning("Natuzzi detail missing sku: %s", product_url)
+        logger.debug("Natuzzi detail no explicit sku field: %s", product_url)
+
+    if not (name.strip() or sku.strip()):
+        logger.warning("Natuzzi detail missing name and sku: %s", product_url)
         return None
 
     # Category = nav level (e.g. Living, Dining); sub_category = listing segment (e.g. Divani, Tavoli)
