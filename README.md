@@ -92,6 +92,9 @@ From `Scraper/` (adjust the path to `.venv` if yours is not next to `Scraper/`):
 ../.venv/bin/python run_bot.py
 ```
 
+### Run Scraper end points
+From the **repository root**, using the uvicorn command python -m uvicorn Scraper.main:app --reload --port 8001 all scrapper endpoints are exposed using FastAPI
+
 On Windows: `..\.venv\Scripts\python run_bot.py`
 
 ### Run Scraper-related tests
@@ -99,6 +102,8 @@ On Windows: `..\.venv\Scripts\python run_bot.py`
 From the **repository root**, Scraper supplier / DB tests are part of the Wave 1 pytest command — see [Running the database CRUD tests](#running-the-database-crud-tests).
 
 ---
+
+
 
 ## Coohom (global API client)
 

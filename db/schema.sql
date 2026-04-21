@@ -36,9 +36,12 @@ CREATE TABLE IF NOT EXISTS materials (
     material_image TEXT,
     material_url TEXT,
     category TEXT,
+    sub_category TEXT,       -- Added
+    location TEXT,           -- Added
     finish TEXT,
     composition TEXT,
     unit_of_measure TEXT,
+    unit_of_measurement TEXT, -- Added (matches your CSV script)
     last_scraped_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -58,6 +61,7 @@ CREATE INDEX IF NOT EXISTS idx_supplier_material_supplier_uuid
 CREATE INDEX IF NOT EXISTS idx_supplier_material_material_uuid
     ON supplier_material (material_uuid);
 
+-- Triggers for updated_at
 DROP TRIGGER IF EXISTS trg_suppliers_updated_at ON suppliers;
 CREATE TRIGGER trg_suppliers_updated_at
     BEFORE UPDATE ON suppliers
