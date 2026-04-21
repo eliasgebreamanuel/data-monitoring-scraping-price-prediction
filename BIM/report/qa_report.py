@@ -279,6 +279,7 @@ class QAReport(Report):
         ctx.setdefault(cfg.QA_CTX_PROJECT_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_VERSION_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)
+        ctx.setdefault(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY, None)
         ctx[cfg.QA_CTX_PHASE_KEY] = self.get_phase_meaning(
             str(ctx.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING))
         )
@@ -791,6 +792,47 @@ class QAReport(Report):
                 unique_reasons.append(reason)
         return unique_reasons
 
+    def _collect_total_element_count(self, severity_to_categories: dict) -> int:
+        unique_keys: set[str] = set()
+        element_to_global: dict[str, str] = {}
+
+        records: list[tuple[str, str]] = []
+
+        for categories in severity_to_categories.values():
+            if not isinstance(categories, dict):
+                continue
+
+            for checks in categories.values():
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+
+                    for element in check.get(cfg.QA_CHECK_DATA_KEY) or []:
+                        if not isinstance(element, dict):
+                            continue
+
+                        global_id = str(element.get(cfg.QA_GLOBAL_ID_KEY, cfg.QA_EMPTY_STRING)).strip()
+                        element_id = str(element.get(cfg.QA_ELEMENT_ID_KEY, cfg.QA_EMPTY_STRING)).strip()
+
+                        if global_id and element_id:
+                            element_to_global[element_id] = global_id
+
+                        records.append((global_id, element_id))
+
+        for global_id, element_id in records:
+            if global_id:
+                unique_keys.add(f"gid:{global_id}")
+                continue
+
+            if element_id:
+                mapped_global_id = element_to_global.get(element_id)
+                if mapped_global_id:
+                    unique_keys.add(f"gid:{mapped_global_id}")
+                else:
+                    unique_keys.add(f"eid:{element_id}")
+
+        return len(unique_keys)
+
     def _failed_status_style(self):
         
         style = copy(self.compliance_text_style)
@@ -800,12 +842,26 @@ class QAReport(Report):
         style.leading = max(cfg.QA_RESULTS_FAILED_STATUS_FONT_SIZE + 2, style.leading)
         return style
 
-    def _status_content_html(self, title: str, note_or_reason_label: str, lines: list[str]) -> str:
+    def _status_content_html(
+        self,
+        title: str,
+        note_or_reason_label: str,
+        lines: list[str],
+        total_element_count: int | None = None,
+    ) -> str:
         
         body = " | ".join(f"• {r}" for r in lines) if lines else cfg.QA_EMPTY_STRING
+        total_count_html = ""
+        if isinstance(total_element_count, int) and total_element_count >= 0:
+            total_count_html = (
+                f"<br/><b>{cfg.QA_RESULTS_TOTAL_ELEMENTS_LABEL}:</b> "
+                f"{cfg.QA_RESULTS_TOTAL_ELEMENTS_VALUE_FORMAT.format(count=total_element_count)}"
+            )
+
         return (
             f"<b>{title}</b><br/>"
             f"<b>{note_or_reason_label}:</b> {body}"
+            f"{total_count_html}"
         )
 
     def _failed_status_inner_table_style(self) -> list:
@@ -820,7 +876,7 @@ class QAReport(Report):
         
         return list(style_rules) + [("FONTNAME", (0, 0), (-1, -1), self.compliance_font_name)]
 
-    def _build_status_box(self, severity_to_categories: dict):
+    def _build_status_box(self, severity_to_categories: dict, total_element_count: int | None = None):
         
         if not cfg.QA_RESULTS_STATUS_BOX_ENABLED:
             return None
@@ -858,7 +914,12 @@ class QAReport(Report):
 
         status_style = self._failed_status_style()
         status_style.textColor = text_color
-        content = self._status_content_html(title, label, lines)
+        content = self._status_content_html(
+            title,
+            label,
+            lines,
+            total_element_count=total_element_count,
+        )
         total_width = sum(cfg.QA_RESULTS_LIST_TABLE_COL_WIDTHS)
         inner_width = max(1, total_width - (2 * cfg.QA_RESULTS_FAILED_STATUS_OUTER_PADDING))
         inner_table = Table([[Paragraph(content, status_style)]], colWidths=[inner_width])
@@ -1041,7 +1102,13 @@ class QAReport(Report):
         elements.append(self._build_results_horizontal_divider())
         elements.append(Spacer(1, cfg.QA_RESULTS_TABLE_SPACER_AFTER_DIVIDER))
         elements.append(self._build_results_list_table(severity_to_categories))
-        status_box = self._build_status_box(severity_to_categories)
+        total_element_count = self.context.get(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY)
+        if not isinstance(total_element_count, int) or total_element_count < 0:
+            total_element_count = self._collect_total_element_count(severity_to_categories)
+        status_box = self._build_status_box(
+            severity_to_categories,
+            total_element_count=total_element_count,
+        )
         if status_box is not None:
             elements.append(Spacer(1, cfg.QA_RESULTS_FAILED_STATUS_SPACER_BEFORE))
             elements.append(status_box)
