@@ -64,8 +64,8 @@ def _count_unique_elements(raw_elements: list, supported_only: bool) -> int:
             if not isinstance(element, dict):
                 continue
 
-            ifc_type = str(element.get("IFC Type") or "").strip()
-            if supported_only and ifc_type not in cfg.SUPPORTED_IFC_CLASSES:
+            ifc_type = cfg.normalize_ifc_class(element.get("IFC Type"))
+            if supported_only and not cfg.is_supported_ifc_class(ifc_type):
                 continue
 
             global_id = str(element.get("GlobalId") or "").strip()

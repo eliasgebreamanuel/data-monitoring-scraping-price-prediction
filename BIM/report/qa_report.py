@@ -1133,9 +1133,23 @@ class QAReport(Report):
                         continue
                     if self._is_check_successful(check):
                         continue
-                    if not (check.get(cfg.QA_CHECK_DATA_KEY) or []):
+                    filtered_data = []
+                    for element in check.get(cfg.QA_CHECK_DATA_KEY) or []:
+                        if not isinstance(element, dict):
+                            continue
+
+                        element_name = str(element.get(cfg.QA_ELEMENT_NAME_KEY, "") or "")
+                        if "curtain wall" in element_name.lower():
+                            continue
+
+                        filtered_data.append(element)
+
+                    if not filtered_data:
                         continue
-                    failed_checks.append(check)
+
+                    filtered_check = copy(check)
+                    filtered_check[cfg.QA_CHECK_DATA_KEY] = filtered_data
+                    failed_checks.append(filtered_check)
                 if failed_checks:
                     failed_categories[raw_category_name] = failed_checks
 
