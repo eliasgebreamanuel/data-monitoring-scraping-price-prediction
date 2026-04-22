@@ -36,12 +36,9 @@ CREATE TABLE IF NOT EXISTS materials (
     material_image TEXT,
     material_url TEXT,
     category TEXT,
-    sub_category TEXT,       -- Added
-    location TEXT,           -- Added
-    finish TEXT,
-    composition TEXT,
-    unit_of_measure TEXT,
-    unit_of_measurement TEXT, -- Added (matches your CSV script)
+    sub_category TEXT,
+    location TEXT DEFAULT 'Italy',
+    unit_of_measurement TEXT,
     last_scraped_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
