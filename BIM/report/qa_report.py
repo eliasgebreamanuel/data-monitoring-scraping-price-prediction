@@ -380,11 +380,19 @@ class QAReport(Report):
 
     def _format_percent(self, percent_value: float) -> str:
 
-        return (
-            f"{round(percent_value, cfg.QA_PERCENT_DECIMALS):.0f}"
-            f"{cfg.QA_PERCENT_SUFFIX}"
-        )
+        decimals = max(0, int(cfg.QA_PERCENT_DECIMALS))
+        scale = 10 ** decimals
+        truncated = math.floor(percent_value * scale) / scale
+        return f"{truncated:.{decimals}f}{cfg.QA_PERCENT_SUFFIX}"
         #Normalize multiple truthy/falsy representations to a boolean success flag.
+
+    def _format_percent_ceil(self, percent_value: float) -> str:
+
+        decimals = max(0, int(cfg.QA_PERCENT_DECIMALS))
+        scale = 10 ** decimals
+        ceiled = math.ceil(percent_value * scale) / scale
+        return f"{ceiled:.{decimals}f}{cfg.QA_PERCENT_SUFFIX}"
+
     def _is_check_successful(self, check: dict) -> bool:
 
         raw_value = check.get(cfg.QA_CHECK_IS_SUCCESSFUL_KEY)
@@ -690,7 +698,7 @@ class QAReport(Report):
         )
         if failed_pct > 0:
             drawing.add(
-                String(fx, fy - label_y_offset, f"{cfg.QA_RESULTS_FAILED_LABEL} {self._format_percent(failed_pct)}",
+                String(fx, fy - label_y_offset, f"{cfg.QA_RESULTS_FAILED_LABEL} {self._format_percent_ceil(failed_pct)}",
                        textAnchor="middle", angle=fa, fontName=self.compliance_font_name,
                        fontSize=cfg.QA_RESULTS_ARROW_TEXT_SIZE, fillColor=cfg.QA_COMPLIANCE_WHITE)
             )
