@@ -389,6 +389,12 @@ class Config:
     QA_CATEGORY_QUANTITY_COMPUTABILITY = "quantity_computability_qa_checks"
     QA_CATEGORY_CATEGORIZATION = "categorization_qa_checks"
     QA_CATEGORY_GEOMETRY_DIMENSIONALITY = "geometry_dimensionality_qa_checks"
+    QA_COMPLIANCE_CATEGORY_ORDER = (
+        QA_CATEGORY_MODEL_IDENTITY,
+        QA_CATEGORY_QUANTITY_COMPUTABILITY,
+        QA_CATEGORY_CATEGORIZATION,
+        QA_CATEGORY_GEOMETRY_DIMENSIONALITY,
+    )
 
     QA_TASK_RESPONSE_TASK_ID_KEY = "task_id"
     QA_TASK_RESPONSE_NAME_KEY = "name"
@@ -540,6 +546,7 @@ class Config:
         QA_SEVERITY_LABEL_MINOR: "Minor",
         QA_SEVERITY_LABEL_WARNING: "Warning",
     }
+    QA_STATS_FAILED_KEY = "failed"
     QA_STATS_PASSED_KEY = "passed"
     QA_STATS_TOTAL_KEY = "total"
 
