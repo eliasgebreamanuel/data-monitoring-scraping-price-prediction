@@ -200,7 +200,7 @@ class WarningCategorizationChecks(WarningChecks):
                         continue
             
             if len(invalid_elements) > 0:
-                return QACheckResponse.failure(Config.WARNING, invalid_elements, "Element names are not valid", None)
+                return QACheckResponse.failure(Config.WARNING, invalid_elements, "Element names are valid", None)
             else:
                 return QACheckResponse.success(Config.WARNING, [], "Element names are valid", None)
         except Exception as e:

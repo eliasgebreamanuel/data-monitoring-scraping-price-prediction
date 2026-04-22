@@ -65,7 +65,7 @@ data = [
                             "global_id": "0IWXd7w1nAwfqbehHhin4h",
                         },
                     ],
-                    "issue_type": "Element names are not valid",
+                    "issue_type": "Element names are valid",
                     "category": None,
                 }
             ],

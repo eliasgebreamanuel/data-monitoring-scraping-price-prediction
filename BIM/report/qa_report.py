@@ -717,7 +717,7 @@ class QAReport(Report):
                         passed_total += 1
                     else:
                         failed_total += 1
-                        element_count = len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+                        element_count = len(self._filter_reportable_failed_elements(check))
                         severity_counts[severity_label] += element_count
 
         return passed_total, failed_total, severity_counts
@@ -742,7 +742,11 @@ class QAReport(Report):
                         if self._is_check_successful(check)
                         else cfg.QA_RESULTS_RESULT_FAIL
                     )
-                    element_count = 0 if result_text == cfg.QA_RESULTS_RESULT_PASS else len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+                    element_count = (
+                        0
+                        if result_text == cfg.QA_RESULTS_RESULT_PASS
+                        else len(self._filter_reportable_failed_elements(check))
+                    )
                     issue_type = str(
                         check.get(cfg.QA_CHECK_ISSUE_TYPE_KEY, cfg.QA_EMPTY_STRING)
                     )
@@ -762,6 +766,21 @@ class QAReport(Report):
                     check_id += 1
 
         return rows
+
+    def _filter_reportable_failed_elements(self, check: dict) -> list[dict]:
+
+        filtered_data = []
+        for element in check.get(cfg.QA_CHECK_DATA_KEY) or []:
+            if not isinstance(element, dict):
+                continue
+
+            element_name = str(element.get(cfg.QA_ELEMENT_NAME_KEY, "") or "")
+            if "curtain wall" in element_name.lower():
+                continue
+
+            filtered_data.append(element)
+
+        return filtered_data
 
     def _collect_failed_validation_reasons(self, severity_to_categories: dict, severities: tuple[str, ...]):
         
@@ -784,7 +803,7 @@ class QAReport(Report):
                     ).strip()
                     if not reason:
                         reason = cfg.QA_RESULTS_FAILED_STATUS_EMPTY_REASON
-                    reasons.append(reason)
+                    reasons.append(f'Failed "{reason}" checks')
 
         unique_reasons = []
         for reason in reasons:
@@ -1133,16 +1152,7 @@ class QAReport(Report):
                         continue
                     if self._is_check_successful(check):
                         continue
-                    filtered_data = []
-                    for element in check.get(cfg.QA_CHECK_DATA_KEY) or []:
-                        if not isinstance(element, dict):
-                            continue
-
-                        element_name = str(element.get(cfg.QA_ELEMENT_NAME_KEY, "") or "")
-                        if "curtain wall" in element_name.lower():
-                            continue
-
-                        filtered_data.append(element)
+                    filtered_data = self._filter_reportable_failed_elements(check)
 
                     if not filtered_data:
                         continue

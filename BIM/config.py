@@ -614,9 +614,9 @@ class Config:
         8: "All quantities are positive and non-zero",
         14: "Model element name defined",
     }
-    QA_RESULTS_TOTAL_ELEMENTS_LABEL = "Total Element Count"
+    QA_RESULTS_TOTAL_ELEMENTS_LABEL = "Total IFC Element Evaluated"
     QA_RESULTS_TOTAL_ELEMENTS_VALUE_FORMAT = "{count}"
-    QA_RESULTS_TOTAL_ELEMENTS_TEXT_FORMAT = "Total Element Count: {count}"
+    QA_RESULTS_TOTAL_ELEMENTS_TEXT_FORMAT = "Total IFC Element Evaluated: {count}"
     QA_RESULTS_LIST_TABLE_COL_WIDTHS = (48, 228, 70, 55, 74)
     QA_RESULTS_LIST_HEADER_BACKGROUND = QA_COLOR_GREEN
     QA_RESULTS_LIST_ROW_BACKGROUND = QA_COLOR_WHITE
