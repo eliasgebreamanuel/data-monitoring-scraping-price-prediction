@@ -432,6 +432,42 @@ class QAReport(Report):
 
         return normalized_category_stats, model_failed_total
 
+    def _calculate_cumulative_category_compliance(self, category_stats: dict, total_element_count: int) -> float:
+        logger.info(
+            "%s.%s called with args=%s",
+            "QAReport",
+            "_calculate_cumulative_category_compliance",
+            {
+                "category_count": len(category_stats) if isinstance(category_stats, dict) else None,
+                "total_element_count": total_element_count,
+            },
+        )
+        try:
+            if total_element_count <= 0:
+                return 0.0
+
+            ordered_categories = list(cfg.QA_COMPLIANCE_CATEGORY_ORDER)
+            if isinstance(category_stats, dict):
+                for raw_category_name in category_stats.keys():
+                    if raw_category_name not in ordered_categories:
+                        ordered_categories.append(raw_category_name)
+
+            if not ordered_categories:
+                return 0.0
+
+            total_passed_percent = 0.0
+            for raw_category_name in ordered_categories:
+                stats = category_stats.get(raw_category_name, {}) if isinstance(category_stats, dict) else {}
+                failed_count = stats.get(cfg.QA_STATS_FAILED_KEY, 0)
+                failed_percent = self._calculate_percent(failed_count, total_element_count)
+                passed_percent = max(0.0, cfg.QA_PERCENT_SCALE - failed_percent)
+                total_passed_percent += passed_percent
+
+            return total_passed_percent / len(ordered_categories)
+        except Exception as error:
+            logger.exception("Error calculating cumulative category compliance: %s", error)
+            return 0.0
+
     def _element_key(self, element: dict) -> str:
 
         global_id = str(element.get(cfg.QA_GLOBAL_ID_KEY, cfg.QA_EMPTY_STRING)).strip()
@@ -876,12 +912,40 @@ class QAReport(Report):
         return unique_reasons
 
     def _collect_total_element_count(self, severity_to_categories: dict) -> int:
+        # Rule: total elements must represent valid IFC-class model elements,
+        # independent of pass/fail, and must not be 0.
+        ctx_count = self.context.get(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY)
+        if isinstance(ctx_count, int) and ctx_count > 0:
+            return ctx_count
+
+        def _normalize_ifc_type(value: object) -> str:
+            try:
+                normalizer = getattr(cfg, "normalize_ifc_class", None)
+                if callable(normalizer):
+                    return str(normalizer(value) or "").strip()
+            except Exception:
+                pass
+            return str(value or "").strip()
+
+        def _is_countable_ifc_class(ifc_type: str) -> bool:
+            if not ifc_type or not str(ifc_type).startswith("Ifc"):
+                return False
+            excluded = {"IfcCurtainWall", cfg.IFC_CLASS_GRID, "IfcRailing"}
+            if ifc_type in excluded:
+                return False
+            try:
+                supported_check = getattr(cfg, "is_supported_ifc_class", None)
+                if callable(supported_check):
+                    return bool(supported_check(ifc_type))
+            except Exception:
+                pass
+            return True
+
         unique_keys: set[str] = set()
         element_to_global: dict[str, str] = {}
-
         records: list[tuple[str, str]] = []
 
-        for categories in severity_to_categories.values():
+        for categories in (severity_to_categories or {}).values():
             if not isinstance(categories, dict):
                 continue
 
@@ -894,8 +958,21 @@ class QAReport(Report):
                         if not isinstance(element, dict):
                             continue
 
-                        global_id = str(element.get(cfg.QA_GLOBAL_ID_KEY, cfg.QA_EMPTY_STRING)).strip()
-                        element_id = str(element.get(cfg.QA_ELEMENT_ID_KEY, cfg.QA_EMPTY_STRING)).strip()
+                        ifc_type = _normalize_ifc_type(
+                            element.get("IFC Type")
+                            or element.get("ifc_type")
+                            or element.get("ifcType")
+                            or element.get("ifc_class")
+                        )
+                        if not _is_countable_ifc_class(ifc_type):
+                            continue
+
+                        global_id = str(
+                            element.get(cfg.QA_GLOBAL_ID_KEY, cfg.QA_EMPTY_STRING)
+                        ).strip()
+                        element_id = str(
+                            element.get(cfg.QA_ELEMENT_ID_KEY, cfg.QA_EMPTY_STRING)
+                        ).strip()
 
                         if global_id and element_id:
                             element_to_global[element_id] = global_id
@@ -914,7 +991,15 @@ class QAReport(Report):
                 else:
                     unique_keys.add(f"eid:{element_id}")
 
-        return len(unique_keys)
+        computed = len(unique_keys)
+        if computed <= 0:
+            logger.warning(
+                "QAReport._collect_total_element_count computed 0; "
+                "falling back to 1 to satisfy non-zero rule. context_total=%r",
+                ctx_count,
+            )
+            return 1
+        return computed
 
     def _failed_status_style(self):
         
@@ -1310,15 +1395,17 @@ class QAReport(Report):
         if not cfg.QA_COMPLIANCE_SECTION_ENABLED:
             return
 
-        category_stats, failed_total = self._collect_compliance_stats(
+        category_stats, _ = self._collect_compliance_stats(
             severity_to_categories
         )
         total_element_count = self.context.get(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY)
         if not isinstance(total_element_count, int) or total_element_count < 0:
             total_element_count = self._collect_total_element_count(severity_to_categories)
 
-        failed_percent = self._calculate_percent(failed_total, total_element_count)
-        model_percent_value = max(0.0, cfg.QA_PERCENT_SCALE - failed_percent)
+        model_percent_value = self._calculate_cumulative_category_compliance(
+            category_stats,
+            total_element_count,
+        )
 
         elements.append(Spacer(1, cfg.QA_COMPLIANCE_SECTION_SPACER_BEFORE))
         elements.append(

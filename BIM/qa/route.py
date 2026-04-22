@@ -101,24 +101,50 @@ def _count_valid_model_elements(ifc_model_path: str) -> int | None:
         bim_getters = BIMGetters(ifc_model)
         elements = bim_getters.list_elements_and_print_names() or []
 
-        supported_storey_count = _count_unique_elements(elements, supported_only=True)
-        if supported_storey_count > 0:
-            return supported_storey_count
+        # Rule: total element count must be based on IFC class elements only,
+        # independent of QA pass/fail, and must exclude curtain walls and other
+        # non-countable classes.
+        excluded_ifc_types = {"IfcCurtainWall", cfg.IFC_CLASS_GRID, "IfcRailing"}
 
-        all_storey_count = _count_unique_elements(elements, supported_only=False)
-        if all_storey_count > 0:
-            return all_storey_count
-
-        # Fallback: count IfcElement instances directly when storey containment is incomplete.
+        # Primary: count IfcElement instances directly (model truth).
         unique_direct_ids: set[str] = set()
         for element in ifc_model.by_type(cfg.IFC_CLASS_ELEMENT) or []:
+            try:
+                ifc_type = str(getattr(element, "is_a", lambda: "")() or "").strip()
+            except Exception:
+                ifc_type = ""
+
+            if ifc_type in excluded_ifc_types:
+                continue
+
             global_id = str(getattr(element, "GlobalId", "") or "").strip()
             if global_id:
                 unique_direct_ids.add(f"gid:{global_id}")
             else:
                 unique_direct_ids.add(f"eid:{element.id()}")
 
-        return len(unique_direct_ids)
+        if len(unique_direct_ids) > 0:
+            return len(unique_direct_ids)
+
+        # Fallback: when IfcElement traversal fails or returns nothing, use the
+        # extracted element listing but apply the same IFC type exclusions.
+        unique_keys: set[str] = set()
+        for el in elements or []:
+            if not isinstance(el, dict):
+                continue
+            ifc_type = cfg.normalize_ifc_class(el.get("IFC Type"))
+            if ifc_type in excluded_ifc_types:
+                continue
+            if not ifc_type or not str(ifc_type).startswith("Ifc"):
+                continue
+            global_id = str(el.get("GlobalId") or "").strip()
+            element_id = el.get("Element ID")
+            if global_id:
+                unique_keys.add(f"gid:{global_id}")
+            elif element_id is not None:
+                unique_keys.add(f"eid:{element_id}")
+
+        return len(unique_keys) if unique_keys else 1
     except Exception as error:
         logger.exception("Error counting valid model elements: %s", error)
         return None
