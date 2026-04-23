@@ -54,7 +54,7 @@ class MinorCategorizationChecks(MinorChecks):
             # get elements from ifc model, filter out 
             all_elements = self.ifc_model.by_type(Config.IFC_CLASS_ELEMENT)
             for element in all_elements:
-                if not self.bim_getters.get_element_by_global_id(element.GlobalId) and element.is_a() in Config.SUPPORTED_IFC_CLASSES:
+                if not self.bim_getters.get_element_by_global_id(element.GlobalId) and Config.is_supported_ifc_class(element.is_a()):
                     elements_without_storey.append({"element_id": element.id(), "element_name": element.Name, "global_id": element.GlobalId})
                 
             if len(elements_without_storey) == 0:

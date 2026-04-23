@@ -33,7 +33,7 @@ data = [
                     ],
                     "severity": "WARNING",
                     "category": None,
-                    "issue_type": "File name is compliant.",
+                    "issue_type": "Project Phase is Valid",
                 },
                 {
                     "is_successful": True,
@@ -65,7 +65,7 @@ data = [
                             "global_id": "0IWXd7w1nAwfqbehHhin4h",
                         },
                     ],
-                    "issue_type": "Element names are not valid",
+                    "issue_type": "Element names are valid",
                     "category": None,
                 }
             ],
@@ -154,7 +154,7 @@ data = [
                     ],
                     "severity": "BLOCKER",
                     "category": None,
-                    "issue_type": "All elements belong to valid IFC classes",
+                    "issue_type": "Elements Belong to Valid IFC Classes",
                 },
                 {
                     "is_successful": True,
@@ -167,7 +167,7 @@ data = [
                     ],
                     "severity": "BLOCKER",
                     "category": None,
-                    "issue_type": "All required quantities are computable",
+                    "issue_type": "Required Quantities are Computable",
                 },
                 {
                     "is_successful": True,
