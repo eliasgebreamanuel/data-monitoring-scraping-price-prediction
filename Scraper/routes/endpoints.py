@@ -6,10 +6,17 @@ import time
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from db.connection import get_connection
 from uuid import UUID
-# from typing import List, Optional
 from typing import List, Optional, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
+
+import subprocess
+import os
+from pathlib import Path
+from fastapi.responses import FileResponse
+from enum import Enum
+import sys
+
 
 router = APIRouter(prefix="/scraper", tags=["Scraper"])
 logger = logging.getLogger(__name__)
@@ -291,3 +298,96 @@ async def delete_supplier(supplier_uuid: UUID):
     except Exception as exc:
         logger.exception("Route %s: Failed to delete supplier. Reason: %s", route_path, str(exc))
         raise HTTPException(status_code=500, detail=f"Deletion failed: {str(exc)}")
+    
+
+class ScraperName(str, Enum):
+    tomassini = "tomassini"
+    natuzzi = "natuzzi"
+
+@router.post("/run")
+async def run_scraper_endpoint(supplier: ScraperName):
+    route_path = f"/scraper/run?supplier={supplier}"
+    logger.info("Route %s: Triggering scraping operation", route_path)
+
+    try:
+        # 1. Locate the Scraper directory
+        current_file_path = Path(__file__).resolve()
+        scraper_dir = None
+
+        for p in [current_file_path.parent, current_file_path.parent.parent]:
+            if (p / "run_bot.py").exists():
+                scraper_dir = p
+                break
+
+        if not scraper_dir:
+            logger.error("Route %s: Scraper directory not found", route_path)
+            raise HTTPException(status_code=500, detail="Could not locate the Scraper directory root.")
+
+        output_dir = scraper_dir / "output"
+
+        script_map = {
+            ScraperName.tomassini: {
+                "script": "run_bot.py",
+                "output": output_dir / "tomassini_wardrobes.csv"
+            },
+            ScraperName.natuzzi: {
+                "script": "run_natuzzi_bot.py",
+                "output": output_dir / "natuzzi_editions.csv"
+            }
+        }
+
+        target = script_map[supplier]
+        script_path = scraper_dir / target["script"]
+        csv_path = target["output"]
+
+        # 2. Environment variables
+        env_vars = os.environ.copy()
+
+        if supplier == ScraperName.natuzzi:
+            env_vars["FLARESOLVERR_URL"] = "http://localhost:8191/v1"
+            logger.info("Route %s: Injected FLARESOLVERR_URL", route_path)
+
+        # 3. Execute scraper
+        logger.info("Route %s: Starting subprocess", route_path)
+
+        subprocess.run(
+            [sys.executable, str(script_path)],
+            cwd=str(scraper_dir),
+            env=env_vars,
+            capture_output=True,
+            text=True,
+            check=True
+        )
+
+        logger.info("Route %s: Scraper finished successfully", route_path)
+
+        # 4. Validate output
+        if not csv_path.exists():
+            logger.error("Route %s: CSV not found at %s", route_path, csv_path)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Scraper finished but CSV not found at {csv_path}"
+            )
+
+        return FileResponse(
+            path=csv_path,
+            filename=csv_path.name,
+            media_type='text/csv'
+        )
+
+    except subprocess.CalledProcessError as e:
+        logger.exception("Route %s: Scraper subprocess failed", route_path)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Scraper failed. Error: {e.stderr}"
+        )
+
+    except HTTPException:
+        raise
+
+    except Exception as exc:
+        logger.exception("Route %s: Unexpected error occurred", route_path)
+        raise HTTPException(
+            status_code=500,
+            detail=f"Unexpected server error: {str(exc)}"
+        )
