@@ -279,6 +279,7 @@ class QAReport(Report):
         ctx.setdefault(cfg.QA_CTX_PROJECT_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_VERSION_KEY, cfg.QA_EMPTY_STRING)
         ctx.setdefault(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING)
+        ctx.setdefault(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY, None)
         ctx[cfg.QA_CTX_PHASE_KEY] = self.get_phase_meaning(
             str(ctx.get(cfg.QA_CTX_PHASE_KEY, cfg.QA_EMPTY_STRING))
         )
@@ -379,11 +380,19 @@ class QAReport(Report):
 
     def _format_percent(self, percent_value: float) -> str:
 
-        return (
-            f"{round(percent_value, cfg.QA_PERCENT_DECIMALS):.0f}"
-            f"{cfg.QA_PERCENT_SUFFIX}"
-        )
+        decimals = max(0, int(cfg.QA_PERCENT_DECIMALS))
+        scale = 10 ** decimals
+        truncated = math.floor(percent_value * scale) / scale
+        return f"{truncated:.{decimals}f}{cfg.QA_PERCENT_SUFFIX}"
         #Normalize multiple truthy/falsy representations to a boolean success flag.
+
+    def _format_percent_ceil(self, percent_value: float) -> str:
+
+        decimals = max(0, int(cfg.QA_PERCENT_DECIMALS))
+        scale = 10 ** decimals
+        ceiled = math.ceil(percent_value * scale) / scale
+        return f"{ceiled:.{decimals}f}{cfg.QA_PERCENT_SUFFIX}"
+
     def _is_check_successful(self, check: dict) -> bool:
 
         raw_value = check.get(cfg.QA_CHECK_IS_SUCCESSFUL_KEY)
@@ -405,45 +414,86 @@ class QAReport(Report):
 
     def _collect_compliance_stats(self, severity_to_categories: dict):
         category_stats = OrderedDict()
-        passed_total = 0
-        checks_total = 0
+        model_failed_total = 0
 
-        for severity_label in cfg.QA_SEVERITY_ORDER:
-            categories = severity_to_categories.get(severity_label)
-            if not isinstance(categories, dict):
-                continue
+        for _, failed_categories in self._collect_failed_checks_by_severity(severity_to_categories):
+            for raw_category_name, checks in failed_categories.items():
+                category_failed_total = category_stats.setdefault(raw_category_name, 0)
+                for check in checks:
+                    failed_count = len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+                    category_failed_total += failed_count
+                    model_failed_total += failed_count
+                category_stats[raw_category_name] = category_failed_total
 
-            for raw_category_name, checks in categories.items():
-                if raw_category_name not in category_stats:
-                    category_stats[raw_category_name] = {cfg.QA_STATS_PASSED_KEY: 0, cfg.QA_STATS_TOTAL_KEY: 0}
+        normalized_category_stats = OrderedDict(
+            (raw_category_name, {cfg.QA_STATS_FAILED_KEY: failed_total})
+            for raw_category_name, failed_total in category_stats.items()
+        )
 
-                for check in checks or []:
-                    if not isinstance(check, dict):
-                        continue
+        return normalized_category_stats, model_failed_total
 
-                    category_stats[raw_category_name][cfg.QA_STATS_TOTAL_KEY] += 1
-                    checks_total += 1
+    def _calculate_cumulative_category_compliance(self, category_stats: dict, total_element_count: int) -> float:
+        logger.info(
+            "%s.%s called with args=%s",
+            "QAReport",
+            "_calculate_cumulative_category_compliance",
+            {
+                "category_count": len(category_stats) if isinstance(category_stats, dict) else None,
+                "total_element_count": total_element_count,
+            },
+        )
+        try:
+            if total_element_count <= 0:
+                return 0.0
 
-                    if self._is_check_successful(check):
-                        category_stats[raw_category_name][cfg.QA_STATS_PASSED_KEY] += 1
-                        passed_total += 1
+            ordered_categories = list(cfg.QA_COMPLIANCE_CATEGORY_ORDER)
+            if isinstance(category_stats, dict):
+                for raw_category_name in category_stats.keys():
+                    if raw_category_name not in ordered_categories:
+                        ordered_categories.append(raw_category_name)
 
-        return category_stats, passed_total, checks_total
+            if not ordered_categories:
+                return 0.0
+
+            total_passed_percent = 0.0
+            for raw_category_name in ordered_categories:
+                stats = category_stats.get(raw_category_name, {}) if isinstance(category_stats, dict) else {}
+                failed_count = stats.get(cfg.QA_STATS_FAILED_KEY, 0)
+                failed_percent = self._calculate_percent(failed_count, total_element_count)
+                passed_percent = max(0.0, cfg.QA_PERCENT_SCALE - failed_percent)
+                total_passed_percent += passed_percent
+
+            return total_passed_percent / len(ordered_categories)
+        except Exception as error:
+            logger.exception("Error calculating cumulative category compliance: %s", error)
+            return 0.0
+
+    def _element_key(self, element: dict) -> str:
+
+        global_id = str(element.get(cfg.QA_GLOBAL_ID_KEY, cfg.QA_EMPTY_STRING)).strip()
+        if global_id:
+            return f"gid:{global_id}"
+
+        element_id = str(element.get(cfg.QA_ELEMENT_ID_KEY, cfg.QA_EMPTY_STRING)).strip()
+        if element_id:
+            return f"eid:{element_id}"
+
+        return cfg.QA_EMPTY_STRING
 
     #Draw the full red progress track line.
-    def _add_progress_bar_track(self, drawing: Drawing, x: float, y: float, w: float, h: float):
+    def _add_progress_bar_track(self, drawing: Drawing, x: float, y: float, w: float, h: float, color):
 
         drawing.add(
-            Line(x, y, x + w, y, strokeColor=cfg.QA_COMPLIANCE_RED, strokeWidth=h, strokeLineCap=1)
+            Line(x, y, x + w, y, strokeColor=color, strokeWidth=h, strokeLineCap=1)
         )
 
     #Draw the green completed segment over the progress track.
-    def _add_progress_bar_fill(self, drawing: Drawing, x: float, y: float, w: float, h: float, percent: float):
+    def _add_progress_bar_fill(self, drawing: Drawing, x: float, y: float, w: float, h: float, percent: float, color):
         
         completed = (percent / cfg.QA_PERCENT_SCALE) * w
         if completed > 0:
             drawing.add(
-                Line(x, y, x + completed, y, strokeColor=cfg.QA_COMPLIANCE_GREEN, strokeWidth=h, strokeLineCap=1)
+                Line(x, y, x + completed, y, strokeColor=color, strokeWidth=h, strokeLineCap=1)
             )
 
     def _add_progress_bar_border(self, drawing: Drawing, x: float, w: float, h: float, border_width: float):
@@ -458,7 +508,7 @@ class QAReport(Report):
         )
 
     #Build compliance section progress bar drawing with percent text.
-    def _build_progress_bar_drawing(self, percent_value: float) -> Drawing:
+    def _build_progress_bar_drawing(self, percent_value: float, fill_color=None, track_color=None, text_color=None) -> Drawing:
         
         w = cfg.QA_COMPLIANCE_PROGRESS_WIDTH
         h = cfg.QA_COMPLIANCE_PROGRESS_HEIGHT
@@ -467,14 +517,16 @@ class QAReport(Report):
         text_w = cfg.QA_COMPLIANCE_PROGRESS_TEXT_WIDTH
         drawing = Drawing(x + w + gap + text_w, h)
         bar_y = h / 2
-        self._add_progress_bar_track(drawing, x, bar_y, w, h)
-        self._add_progress_bar_fill(drawing, x, bar_y, w, h, percent_value)
+        fill_color = fill_color or cfg.QA_COMPLIANCE_RED
+        track_color = track_color or cfg.QA_COMPLIANCE_GREEN
+        text_color = text_color or (cfg.QA_COMPLIANCE_GREEN if percent_value <= 0 else cfg.QA_COMPLIANCE_RED)
+        self._add_progress_bar_track(drawing, x, bar_y, w, h, track_color)
+        self._add_progress_bar_fill(drawing, x, bar_y, w, h, percent_value, fill_color)
         self._add_progress_bar_border(drawing, x, w, h, cfg.QA_COMPLIANCE_PROGRESS_BORDER_WIDTH)
-        text_color = cfg.QA_COMPLIANCE_GREEN if percent_value >= cfg.QA_PROGRESS_COMPLETE_THRESHOLD else cfg.QA_COMPLIANCE_RED
         self._add_progress_bar_text(drawing, x + w + gap, self._format_percent(percent_value), cfg.QA_COMPLIANCE_PROGRESS_TEXT_SIZE, text_color)
         return drawing
     #Build results section metric bar with trailing count text.
-    def _build_metric_progress_bar_drawing(self, percent_value: float, trailing_text: str) -> Drawing:
+    def _build_metric_progress_bar_drawing(self, percent_value: float, trailing_text: str, fill_color=None, track_color=None, text_color=None) -> Drawing:
         
         w = cfg.QA_RESULTS_PROGRESS_WIDTH
         h = cfg.QA_RESULTS_PROGRESS_HEIGHT
@@ -483,10 +535,13 @@ class QAReport(Report):
         text_w = cfg.QA_RESULTS_PROGRESS_TEXT_WIDTH
         drawing = Drawing(x + w + gap + text_w, h)
         bar_y = h / 2
-        self._add_progress_bar_track(drawing, x, bar_y, w, h)
-        self._add_progress_bar_fill(drawing, x, bar_y, w, h, percent_value)
+        fill_color = fill_color or cfg.QA_COMPLIANCE_RED
+        track_color = track_color or cfg.QA_COMPLIANCE_GREEN
+        text_color = text_color or cfg.QA_COMPLIANCE_RED
+        self._add_progress_bar_track(drawing, x, bar_y, w, h, track_color)
+        self._add_progress_bar_fill(drawing, x, bar_y, w, h, percent_value, fill_color)
         self._add_progress_bar_border(drawing, x, w, h, cfg.QA_RESULTS_PROGRESS_BORDER_WIDTH)
-        self._add_progress_bar_text(drawing, x + w + gap, str(trailing_text), cfg.QA_RESULTS_VALUE_FONT_SIZE, cfg.QA_COMPLIANCE_RED)
+        self._add_progress_bar_text(drawing, x + w + gap, str(trailing_text), cfg.QA_RESULTS_VALUE_FONT_SIZE, text_color)
         return drawing
 
     def _add_clockwise_segment(self, drawing: Drawing, center: float, radius: float, segment_percent: float, fill_color):
@@ -589,7 +644,11 @@ class QAReport(Report):
                 textAnchor="middle",
                 fontName=self.compliance_font_name,
                 fontSize=cfg.QA_COMPLIANCE_RING_TEXT_SIZE,
-                fillColor=cfg.QA_COMPLIANCE_GREEN,
+                fillColor=(
+                    cfg.QA_COMPLIANCE_GREEN
+                    if passed_percent_value >= cfg.QA_PROGRESS_COMPLETE_THRESHOLD
+                    else cfg.QA_COMPLIANCE_RED
+                ),
             )
         )
 
@@ -675,7 +734,7 @@ class QAReport(Report):
         )
         if failed_pct > 0:
             drawing.add(
-                String(fx, fy - label_y_offset, f"{cfg.QA_RESULTS_FAILED_LABEL} {self._format_percent(failed_pct)}",
+                String(fx, fy - label_y_offset, f"{cfg.QA_RESULTS_FAILED_LABEL} {self._format_percent_ceil(failed_pct)}",
                        textAnchor="middle", angle=fa, fontName=self.compliance_font_name,
                        fontSize=cfg.QA_RESULTS_ARROW_TEXT_SIZE, fillColor=cfg.QA_COMPLIANCE_WHITE)
             )
@@ -702,22 +761,22 @@ class QAReport(Report):
             (severity_label, 0) for severity_label in cfg.QA_RESULTS_SEVERITY_ORDER
         )
 
-        for severity_label in cfg.QA_RESULTS_SEVERITY_ORDER:
-            categories = severity_to_categories.get(severity_label)
+        for categories in severity_to_categories.values():
             if not isinstance(categories, dict):
                 continue
-
             for checks in categories.values():
                 for check in checks or []:
-                    if not isinstance(check, dict):
-                        continue
-
-                    if self._is_check_successful(check):
+                    if isinstance(check, dict) and self._is_check_successful(check):
                         passed_total += 1
-                    else:
-                        failed_total += 1
-                        element_count = len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
-                        severity_counts[severity_label] += element_count
+
+        for severity_label, failed_categories in self._collect_failed_checks_by_severity(severity_to_categories):
+            severity_failed_total = 0
+            for checks in failed_categories.values():
+                for check in checks:
+                    severity_failed_total += len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+
+            severity_counts[severity_label] = severity_failed_total
+            failed_total += severity_failed_total
 
         return passed_total, failed_total, severity_counts
     #Build rows for the results summary list table.
@@ -741,7 +800,11 @@ class QAReport(Report):
                         if self._is_check_successful(check)
                         else cfg.QA_RESULTS_RESULT_FAIL
                     )
-                    element_count = 0 if result_text == cfg.QA_RESULTS_RESULT_PASS else len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+                    element_count = (
+                        0
+                        if result_text == cfg.QA_RESULTS_RESULT_PASS
+                        else len(self._filter_reportable_failed_elements(check))
+                    )
                     issue_type = str(
                         check.get(cfg.QA_CHECK_ISSUE_TYPE_KEY, cfg.QA_EMPTY_STRING)
                     )
@@ -761,6 +824,63 @@ class QAReport(Report):
                     check_id += 1
 
         return rows
+
+    def _filter_reportable_failed_elements(self, check: dict) -> list[dict]:
+
+        filtered_data = []
+        seen_keys: set[str] = set()
+        for element in check.get(cfg.QA_CHECK_DATA_KEY) or []:
+            if not isinstance(element, dict):
+                continue
+
+            element_name = str(element.get(cfg.QA_ELEMENT_NAME_KEY, "") or "")
+            if "curtain wall" in element_name.lower():
+                continue
+
+            element_key = self._element_key(element)
+            if element_key and element_key in seen_keys:
+                continue
+
+            if element_key:
+                seen_keys.add(element_key)
+
+            filtered_data.append(element)
+
+        return filtered_data
+
+    def _collect_failed_checks_by_severity(self, severity_to_categories: dict) -> list[tuple[str, dict[str, list]]]:
+
+        failed_by_severity: list[tuple[str, dict[str, list]]] = []
+
+        for severity_label in cfg.QA_SEVERITY_ORDER:
+            categories = severity_to_categories.get(severity_label)
+            if not categories or not isinstance(categories, dict):
+                continue
+
+            failed_categories: dict[str, list] = {}
+            for raw_category_name, checks in categories.items():
+                failed_checks = []
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+                    if self._is_check_successful(check):
+                        continue
+
+                    filtered_data = self._filter_reportable_failed_elements(check)
+                    if not filtered_data:
+                        continue
+
+                    filtered_check = copy(check)
+                    filtered_check[cfg.QA_CHECK_DATA_KEY] = filtered_data
+                    failed_checks.append(filtered_check)
+
+                if failed_checks:
+                    failed_categories[raw_category_name] = failed_checks
+
+            if failed_categories:
+                failed_by_severity.append((severity_label, failed_categories))
+
+        return failed_by_severity
 
     def _collect_failed_validation_reasons(self, severity_to_categories: dict, severities: tuple[str, ...]):
         
@@ -783,13 +903,103 @@ class QAReport(Report):
                     ).strip()
                     if not reason:
                         reason = cfg.QA_RESULTS_FAILED_STATUS_EMPTY_REASON
-                    reasons.append(reason)
+                    reasons.append(f'Failed "{reason}" checks')
 
         unique_reasons = []
         for reason in reasons:
             if reason not in unique_reasons:
                 unique_reasons.append(reason)
         return unique_reasons
+
+    def _collect_total_element_count(self, severity_to_categories: dict) -> int:
+        # Rule: total elements must represent valid IFC-class model elements,
+        # independent of pass/fail, and must not be 0.
+        ctx_count = self.context.get(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY)
+        if isinstance(ctx_count, int) and ctx_count > 0:
+            return ctx_count
+
+        def _normalize_ifc_type(value: object) -> str:
+            try:
+                normalizer = getattr(cfg, "normalize_ifc_class", None)
+                if callable(normalizer):
+                    return str(normalizer(value) or "").strip()
+            except Exception:
+                pass
+            return str(value or "").strip()
+
+        def _is_countable_ifc_class(ifc_type: str) -> bool:
+            if not ifc_type or not str(ifc_type).startswith("Ifc"):
+                return False
+            excluded = {"IfcCurtainWall", cfg.IFC_CLASS_GRID, "IfcRailing"}
+            if ifc_type in excluded:
+                return False
+            try:
+                supported_check = getattr(cfg, "is_supported_ifc_class", None)
+                if callable(supported_check):
+                    return bool(supported_check(ifc_type))
+            except Exception:
+                pass
+            return True
+
+        unique_keys: set[str] = set()
+        element_to_global: dict[str, str] = {}
+        records: list[tuple[str, str]] = []
+
+        for categories in (severity_to_categories or {}).values():
+            if not isinstance(categories, dict):
+                continue
+
+            for checks in categories.values():
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+
+                    for element in check.get(cfg.QA_CHECK_DATA_KEY) or []:
+                        if not isinstance(element, dict):
+                            continue
+
+                        ifc_type = _normalize_ifc_type(
+                            element.get("IFC Type")
+                            or element.get("ifc_type")
+                            or element.get("ifcType")
+                            or element.get("ifc_class")
+                        )
+                        if not _is_countable_ifc_class(ifc_type):
+                            continue
+
+                        global_id = str(
+                            element.get(cfg.QA_GLOBAL_ID_KEY, cfg.QA_EMPTY_STRING)
+                        ).strip()
+                        element_id = str(
+                            element.get(cfg.QA_ELEMENT_ID_KEY, cfg.QA_EMPTY_STRING)
+                        ).strip()
+
+                        if global_id and element_id:
+                            element_to_global[element_id] = global_id
+
+                        records.append((global_id, element_id))
+
+        for global_id, element_id in records:
+            if global_id:
+                unique_keys.add(f"gid:{global_id}")
+                continue
+
+            if element_id:
+                mapped_global_id = element_to_global.get(element_id)
+                if mapped_global_id:
+                    unique_keys.add(f"gid:{mapped_global_id}")
+                else:
+                    unique_keys.add(f"eid:{element_id}")
+
+        computed = len(unique_keys)
+        if computed <= 0:
+            logger.warning(
+                "QAReport._collect_total_element_count computed 0; "
+                "falling back to 1 to satisfy non-zero rule. context_total=%r",
+                ctx_count,
+            )
+            return 1
+        return computed
 
     def _failed_status_style(self):
         
@@ -800,12 +1010,26 @@ class QAReport(Report):
         style.leading = max(cfg.QA_RESULTS_FAILED_STATUS_FONT_SIZE + 2, style.leading)
         return style
 
-    def _status_content_html(self, title: str, note_or_reason_label: str, lines: list[str]) -> str:
+    def _status_content_html(
+        self,
+        title: str,
+        note_or_reason_label: str,
+        lines: list[str],
+        total_element_count: int | None = None,
+    ) -> str:
         
         body = " | ".join(f"• {r}" for r in lines) if lines else cfg.QA_EMPTY_STRING
+        total_count_html = ""
+        if isinstance(total_element_count, int) and total_element_count >= 0:
+            total_count_html = (
+                f"<br/><b>{cfg.QA_RESULTS_TOTAL_ELEMENTS_LABEL}:</b> "
+                f"{cfg.QA_RESULTS_TOTAL_ELEMENTS_VALUE_FORMAT.format(count=total_element_count)}"
+            )
+
         return (
             f"<b>{title}</b><br/>"
             f"<b>{note_or_reason_label}:</b> {body}"
+            f"{total_count_html}"
         )
 
     def _failed_status_inner_table_style(self) -> list:
@@ -820,7 +1044,7 @@ class QAReport(Report):
         
         return list(style_rules) + [("FONTNAME", (0, 0), (-1, -1), self.compliance_font_name)]
 
-    def _build_status_box(self, severity_to_categories: dict):
+    def _build_status_box(self, severity_to_categories: dict, total_element_count: int | None = None):
         
         if not cfg.QA_RESULTS_STATUS_BOX_ENABLED:
             return None
@@ -858,7 +1082,12 @@ class QAReport(Report):
 
         status_style = self._failed_status_style()
         status_style.textColor = text_color
-        content = self._status_content_html(title, label, lines)
+        content = self._status_content_html(
+            title,
+            label,
+            lines,
+            total_element_count=total_element_count,
+        )
         total_width = sum(cfg.QA_RESULTS_LIST_TABLE_COL_WIDTHS)
         inner_width = max(1, total_width - (2 * cfg.QA_RESULTS_FAILED_STATUS_OUTER_PADDING))
         inner_table = Table([[Paragraph(content, status_style)]], colWidths=[inner_width])
@@ -933,9 +1162,9 @@ class QAReport(Report):
         )
         return left_table
     #Build right-side results content with severity labels and metric bars.
-    def _build_results_right_content(self, severity_counts: dict) -> Table:
+    def _build_results_right_content(self, severity_counts: dict, total_failed_elements: int) -> Table:
         
-        max_count = max(severity_counts.values(), default=0) or cfg.QA_RESULTS_SEVERITY_MAX_FALLBACK
+        total_failed_elements = total_failed_elements or cfg.QA_RESULTS_SEVERITY_MAX_FALLBACK
         rows = []
 
         severity_label_style = copy(self.compliance_text_style)
@@ -948,14 +1177,27 @@ class QAReport(Report):
 
         for severity_label in cfg.QA_RESULTS_SEVERITY_ORDER:
             count = severity_counts.get(severity_label, 0)
-            green_percent = self._calculate_percent(max_count - count, max_count)
+            passed_percent = self._calculate_percent(
+                max(total_failed_elements - count, 0),
+                total_failed_elements,
+            )
             severity_row = Table(
                 [[
                     Paragraph(
                         cfg.QA_RESULTS_SEVERITY_DISPLAY[severity_label],
                         severity_label_style,
                     ),
-                    self._build_metric_progress_bar_drawing(green_percent, str(count)),
+                    self._build_metric_progress_bar_drawing(
+                        passed_percent,
+                        str(count),
+                        fill_color=cfg.QA_COMPLIANCE_GREEN,
+                        track_color=cfg.QA_COMPLIANCE_RED,
+                        text_color=(
+                            cfg.QA_COMPLIANCE_GREEN
+                            if passed_percent >= cfg.QA_PROGRESS_COMPLETE_THRESHOLD
+                            else cfg.QA_COMPLIANCE_RED
+                        ),
+                    ),
                 ]],
                 colWidths=list(cfg.QA_RESULTS_RIGHT_ROW_COL_WIDTHS[:2]),
             )
@@ -981,13 +1223,13 @@ class QAReport(Report):
         )
         return labels_table
     #Build the top-level split table for the results section.
-    def _build_results_section_table(self, passed_percent: float, failed_percent: float, severity_counts: dict) -> Table:
+    def _build_results_section_table(self, passed_percent: float, failed_percent: float, severity_counts: dict, total_failed_elements: int) -> Table:
         
         table = Table(
             [[
                 self._build_results_left_content(passed_percent, failed_percent),
                 cfg.QA_EMPTY_STRING,
-                self._build_results_right_content(severity_counts),
+                self._build_results_right_content(severity_counts, total_failed_elements),
             ]],
             colWidths=list(cfg.QA_RESULTS_TABLE_COL_WIDTHS),
         )
@@ -1020,12 +1262,15 @@ class QAReport(Report):
         if not cfg.QA_RESULTS_SECTION_ENABLED:
             return
 
-        passed_total, failed_total, severity_counts = self._collect_results_distribution_stats(
+        _, failed_total, severity_counts = self._collect_results_distribution_stats(
             severity_to_categories
         )
-        total_checks = passed_total + failed_total
-        passed_percent = self._calculate_percent(passed_total, total_checks)
-        failed_percent = max(0.0, cfg.QA_PERCENT_SCALE - passed_percent)
+        total_element_count = self.context.get(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY)
+        if not isinstance(total_element_count, int) or total_element_count < 0:
+            total_element_count = self._collect_total_element_count(severity_to_categories)
+
+        failed_percent = self._calculate_percent(failed_total, total_element_count)
+        passed_percent = max(0.0, cfg.QA_PERCENT_SCALE - failed_percent)
 
         elements.append(Spacer(1, cfg.QA_RESULTS_SECTION_SPACER_BEFORE))
         elements.append(
@@ -1033,6 +1278,7 @@ class QAReport(Report):
                 passed_percent,
                 failed_percent,
                 severity_counts,
+                failed_total,
             )
         )
         elements.append(Spacer(1, cfg.QA_RESULTS_LABELS_TO_DIVIDER_SPACER))
@@ -1041,7 +1287,13 @@ class QAReport(Report):
         elements.append(self._build_results_horizontal_divider())
         elements.append(Spacer(1, cfg.QA_RESULTS_TABLE_SPACER_AFTER_DIVIDER))
         elements.append(self._build_results_list_table(severity_to_categories))
-        status_box = self._build_status_box(severity_to_categories)
+        total_element_count = self.context.get(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY)
+        if not isinstance(total_element_count, int) or total_element_count < 0:
+            total_element_count = self._collect_total_element_count(severity_to_categories)
+        status_box = self._build_status_box(
+            severity_to_categories,
+            total_element_count=total_element_count,
+        )
         if status_box is not None:
             elements.append(Spacer(1, cfg.QA_RESULTS_FAILED_STATUS_SPACER_BEFORE))
             elements.append(status_box)
@@ -1051,31 +1303,7 @@ class QAReport(Report):
         if not cfg.QA_FAILED_ELEMENTS_PAGE_ENABLED:
             return
 
-        failed_by_severity: list[tuple[str, dict[str, list]]] = []
-        for severity_label in cfg.QA_SEVERITY_ORDER:
-            categories = severity_to_categories.get(severity_label)
-            if not categories or not isinstance(categories, dict):
-                continue
-
-            # filter to only failed checks with at least one failing element
-            failed_categories: dict[str, list] = {}
-            for raw_category_name, checks in categories.items():
-                failed_checks = []
-                for check in checks or []:
-                    if not isinstance(check, dict):
-                        continue
-                    if self._is_check_successful(check):
-                        continue
-                    if not (check.get(cfg.QA_CHECK_DATA_KEY) or []):
-                        continue
-                    failed_checks.append(check)
-                if failed_checks:
-                    failed_categories[raw_category_name] = failed_checks
-
-            if not failed_categories:
-                continue
-
-            failed_by_severity.append((severity_label, failed_categories))
+        failed_by_severity = self._collect_failed_checks_by_severity(severity_to_categories)
 
         # Avoid adding a header-only page when there are no failed elements to show.
         if not failed_by_severity:
@@ -1091,27 +1319,38 @@ class QAReport(Report):
             self._process_categories(elements, failed_categories)
 
     #Build labels row for the compliance section.
-    def _build_compliance_section_table(self, category_stats, model_percent_value: float) -> Table:
+    def _build_compliance_section_table(self, category_stats, total_element_count: int, model_percent_value: float) -> Table:
         rows = []
+        ordered_categories = list(cfg.QA_COMPLIANCE_CATEGORY_ORDER)
+        for raw_category_name in category_stats.keys():
+            if raw_category_name not in ordered_categories:
+                ordered_categories.append(raw_category_name)
 
-        for raw_category_name, stats in category_stats.items():
-            if stats[cfg.QA_STATS_TOTAL_KEY] <= 0:
-                continue
+        for raw_category_name in ordered_categories:
+            stats = category_stats.get(raw_category_name, {})
+            failed_count = stats.get(cfg.QA_STATS_FAILED_KEY, 0)
 
-            category_percent = self._calculate_percent(stats[cfg.QA_STATS_PASSED_KEY], stats[cfg.QA_STATS_TOTAL_KEY])
+            failed_percent = self._calculate_percent(failed_count, total_element_count)
+            passed_percent = max(0.0, cfg.QA_PERCENT_SCALE - failed_percent)
             rows.append(
                 [
                     Paragraph(
                         self._format_compliance_category_name(raw_category_name),
                         self.compliance_text_style,
                     ),
-                    self._build_progress_bar_drawing(category_percent),
+                    self._build_progress_bar_drawing(
+                        passed_percent,
+                        fill_color=cfg.QA_COMPLIANCE_GREEN,
+                        track_color=cfg.QA_COMPLIANCE_RED,
+                        text_color=(
+                            cfg.QA_COMPLIANCE_GREEN
+                            if passed_percent >= cfg.QA_PROGRESS_COMPLETE_THRESHOLD
+                            else cfg.QA_COMPLIANCE_RED
+                        ),
+                    ),
                     cfg.QA_EMPTY_STRING,
                 ]
             )
-
-        if not rows:
-            rows = [[cfg.QA_EMPTY_STRING, cfg.QA_EMPTY_STRING, cfg.QA_EMPTY_STRING]]
 
         rows[0][2] = self._build_model_ring_drawing(model_percent_value)
 
@@ -1156,14 +1395,21 @@ class QAReport(Report):
         if not cfg.QA_COMPLIANCE_SECTION_ENABLED:
             return
 
-        category_stats, passed_total, checks_total = self._collect_compliance_stats(
+        category_stats, _ = self._collect_compliance_stats(
             severity_to_categories
         )
-        model_percent_value = self._calculate_percent(passed_total, checks_total)
+        total_element_count = self.context.get(cfg.QA_CTX_TOTAL_ELEMENT_COUNT_KEY)
+        if not isinstance(total_element_count, int) or total_element_count < 0:
+            total_element_count = self._collect_total_element_count(severity_to_categories)
+
+        model_percent_value = self._calculate_cumulative_category_compliance(
+            category_stats,
+            total_element_count,
+        )
 
         elements.append(Spacer(1, cfg.QA_COMPLIANCE_SECTION_SPACER_BEFORE))
         elements.append(
-            self._build_compliance_section_table(category_stats, model_percent_value)
+            self._build_compliance_section_table(category_stats, total_element_count, model_percent_value)
         )
         elements.append(Spacer(1, cfg.QA_COMPLIANCE_LABELS_SPACER))
         elements.append(self._build_compliance_labels_table())

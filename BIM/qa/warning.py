@@ -78,7 +78,7 @@ class WarningModelIdentityChecks(WarningChecks):
                 return QACheckResponse.failure(Config.WARNING, [], "Project ID is required.", None)
 
             if phase not in Config.IFC_PHASES:
-                return QACheckResponse.failure(Config.WARNING, [], "Phase is not valid.", None)
+                return QACheckResponse.failure(Config.WARNING, [], "Project phase is valid.", None)
 
             if discipline not in Config.IFC_DISCIPLINES:
                 return QACheckResponse.failure(Config.WARNING, [], "Discipline is not valid.", None)
@@ -200,7 +200,7 @@ class WarningCategorizationChecks(WarningChecks):
                         continue
             
             if len(invalid_elements) > 0:
-                return QACheckResponse.failure(Config.WARNING, invalid_elements, "Element names are not valid", None)
+                return QACheckResponse.failure(Config.WARNING, invalid_elements, "Element names are valid", None)
             else:
                 return QACheckResponse.success(Config.WARNING, [], "Element names are valid", None)
         except Exception as e:

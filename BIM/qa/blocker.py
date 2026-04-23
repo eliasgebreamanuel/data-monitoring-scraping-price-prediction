@@ -240,7 +240,7 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
             if len(elements_with_invalid_classes) == 0:
                 return QACheckResponse.success(Config.BLOCKER, [], "All elements belong to valid IFC classes", None)
             else:
-                return QACheckResponse.failure(Config.BLOCKER, elements_with_invalid_classes, "Elements belong to invalid IFC classes", None)
+                return QACheckResponse.failure(Config.BLOCKER, elements_with_invalid_classes, "Elements belong to valid IFC classes", None)
         except Exception as e:
             logger.exception("_do_elements_belong_to_valid_ifc_classes failed: %s", e)
             return QACheckResponse.failure(
@@ -273,7 +273,7 @@ class BlockerQuantityComputabilityChecks(BlockerChecks):
             if len(invalid_elements) == 0:
                 return QACheckResponse.success(Config.BLOCKER, [], "All required quantities are computable", None)
             else:
-                return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Required quantities are not computable", None)
+                return QACheckResponse.failure(Config.BLOCKER, invalid_elements, "Required quantities are computable", None)
         except Exception as e:
             logger.exception("_are_required_quantities_computable failed: %s", e)
             return QACheckResponse.failure(
