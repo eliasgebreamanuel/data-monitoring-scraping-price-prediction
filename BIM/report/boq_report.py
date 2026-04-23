@@ -1,5 +1,6 @@
 from io import BytesIO
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 import re
 from xml.sax.saxutils import escape
 
@@ -9,7 +10,10 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from db.connection import get_connection
+
 from ..config import Config as cfg
+from ..boq.pricing import BOQPricingResolver
 from ..qto.extraction import build_qto_report
 from ..utility.logger import get_logger
 from .report import Report
@@ -31,6 +35,7 @@ class BOQReport(Report):
             self.context = dict(context or {})
             self.styles = getSampleStyleSheet()
             self.font_name = self._register_primary_font()
+            self.pricing_resolver = BOQPricingResolver()
             self._init_table_paragraph_styles()
         except Exception as error:
             logger.exception("Failed to initialize BOQ report: %s", error)
@@ -365,17 +370,84 @@ class BOQReport(Report):
             logger.exception("Failed in _group_description: %s", error)
             raise
 
-    def _build_boq_rows(self, data: list[dict]) -> list[list[str]]:
+    def _format_money(self, value) -> str:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_format_money",
+            {"value_type": type(value).__name__},
+        )
+        try:
+            if value is None:
+                return cfg.BOQ_EMPTY_TEMP_PATH
+            decimal_value = value if isinstance(value, Decimal) else Decimal(str(value))
+            return format(decimal_value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), ".2f")
+        except Exception as error:
+            logger.warning("Failed to format BOQ money value %r: %s", value, error)
+            return cfg.BOQ_EMPTY_TEMP_PATH
+
+    def _category_for_section(self, section: str) -> str:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_category_for_section",
+            {"section": section},
+        )
+        try:
+            section_text = str(section or "").lower()
+            if "masonry" in section_text or "masonary" in section_text:
+                return "masonry"
+            if "railing" in section_text:
+                return "railing"
+            return "concrete"
+        except Exception as error:
+            logger.exception("Failed to resolve BOQ section category: %s", error)
+            return ""
+
+    def _priced_row(
+        self,
+        *,
+        code: str,
+        description: str,
+        unit: str,
+        quantity: float,
+        category: str,
+        resolver: BOQPricingResolver,
+    ) -> list[str]:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_priced_row",
+            {"code": code, "unit": unit, "quantity": quantity, "category": category},
+        )
+        try:
+            pricing = resolver.lookup_rate_amount(
+                quantity=quantity,
+                description=description,
+                unit=unit,
+                category=category,
+                boq_code=code,
+            )
+            rate = self._format_money(pricing.rate) if pricing.matched else cfg.BOQ_EMPTY_TEMP_PATH
+            amount = self._format_money(pricing.amount) if pricing.matched else cfg.BOQ_EMPTY_TEMP_PATH
+            return [code, description, unit, self._fmt_qty(quantity), rate, amount]
+        except Exception as error:
+            logger.exception("Failed to build priced BOQ row: %s", error)
+            return [code, description, unit, self._fmt_qty(quantity), cfg.BOQ_EMPTY_TEMP_PATH, cfg.BOQ_EMPTY_TEMP_PATH]
+
+    def _build_boq_rows(self, data: list[dict], pricing_connection=None) -> list[list[str]]:
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
             "_build_boq_rows",
-            {"data_count": len(data) if isinstance(data, list) else None},
+            {"data_count": len(data) if isinstance(data, list) else None, "pricing_connection": type(pricing_connection).__name__ if pricing_connection is not None else None},
         )
         try:
             if not isinstance(data, list):
                 logger.warning("BOQ row build expected list data but got %s; using empty list.", type(data).__name__)
                 data = []
+
+            resolver = self.pricing_resolver if pricing_connection is None else BOQPricingResolver(connection=pricing_connection)
 
             valid_elements = [e for e in data if isinstance(e, dict)]
             skipped_invalid = len(data) - len(valid_elements)
@@ -407,14 +479,49 @@ class BOQReport(Report):
             return [
                 [empty, cfg.BOQ_SECTION_CONCRETE_TITLE, empty, empty, empty, empty],
                 [empty, cfg.BOQ_SECTION_COLUMN_TITLE, empty, empty, empty, empty],
-                [cfg.BOQ_SECTION_COLUMN_CODE, desc_111, cfg.BOQ_SECTION_COLUMN_UNIT, self._fmt_qty(qty_111), empty, empty],
+                self._priced_row(
+                    code=cfg.BOQ_SECTION_COLUMN_CODE,
+                    description=desc_111,
+                    unit=cfg.BOQ_SECTION_COLUMN_UNIT,
+                    quantity=qty_111,
+                    category=self._category_for_section(cfg.BOQ_SECTION_COLUMN_TITLE),
+                    resolver=resolver,
+                ),
                 [empty, cfg.BOQ_SECTION_SLAB_TITLE, empty, empty, empty, empty],
-                [cfg.BOQ_SECTION_SLAB_CODE, desc_121, cfg.BOQ_SECTION_SLAB_UNIT, self._fmt_qty(qty_121), empty, empty],
+                self._priced_row(
+                    code=cfg.BOQ_SECTION_SLAB_CODE,
+                    description=desc_121,
+                    unit=cfg.BOQ_SECTION_SLAB_UNIT,
+                    quantity=qty_121,
+                    category=self._category_for_section(cfg.BOQ_SECTION_SLAB_TITLE),
+                    resolver=resolver,
+                ),
                 [empty, cfg.BOQ_SECTION_MASONRY_TITLE, empty, empty, empty, empty],
-                [cfg.BOQ_SECTION_MASONRY_EXTERNAL_CODE, desc_210, cfg.BOQ_SECTION_MASONRY_UNIT, self._fmt_qty(qty_210), empty, empty],
-                [cfg.BOQ_SECTION_MASONRY_INTERNAL_CODE, desc_220, cfg.BOQ_SECTION_MASONRY_UNIT, self._fmt_qty(qty_220), empty, empty],
+                self._priced_row(
+                    code=cfg.BOQ_SECTION_MASONRY_EXTERNAL_CODE,
+                    description=desc_210,
+                    unit=cfg.BOQ_SECTION_MASONRY_UNIT,
+                    quantity=qty_210,
+                    category=self._category_for_section(cfg.BOQ_SECTION_MASONRY_TITLE),
+                    resolver=resolver,
+                ),
+                self._priced_row(
+                    code=cfg.BOQ_SECTION_MASONRY_INTERNAL_CODE,
+                    description=desc_220,
+                    unit=cfg.BOQ_SECTION_MASONRY_UNIT,
+                    quantity=qty_220,
+                    category=self._category_for_section(cfg.BOQ_SECTION_MASONRY_TITLE),
+                    resolver=resolver,
+                ),
                 [empty, cfg.BOQ_SECTION_RAILING_TITLE, empty, empty, empty, empty],
-                [cfg.BOQ_SECTION_RAILING_CODE, desc_311, cfg.BOQ_SECTION_RAILING_UNIT, self._fmt_qty(qty_311), empty, empty],
+                self._priced_row(
+                    code=cfg.BOQ_SECTION_RAILING_CODE,
+                    description=desc_311,
+                    unit=cfg.BOQ_SECTION_RAILING_UNIT,
+                    quantity=qty_311,
+                    category=self._category_for_section(cfg.BOQ_SECTION_RAILING_TITLE),
+                    resolver=resolver,
+                ),
             ]
         except Exception as error:
             logger.exception("Failed in _build_boq_rows: %s", error)
@@ -487,7 +594,13 @@ class BOQReport(Report):
 
             logger.info(cfg.BOQ_LOG_INFO_BUILD_START, len(data))
 
-            rows = self._build_boq_rows(data)
+            try:
+                with get_connection() as conn:
+                    rows = self._build_boq_rows(data, pricing_connection=conn)
+            except Exception as pricing_error:
+                logger.warning("BOQ pricing database unavailable; building report without rates: %s", pricing_error)
+                rows = self._build_boq_rows(data)
+
             elements = [Spacer(1, cfg.QTO_SPACER_8), self._build_table(rows)]
 
             doc = SimpleDocTemplate(

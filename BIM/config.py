@@ -325,6 +325,61 @@ class Config:
     BOQ_TABLE_HEADER_ALIGN = "CENTER"
     BOQ_SECTION_TITLE_MAJOR_REGEX = r"^\d+\.\s"
     BOQ_SECTION_TITLE_MINOR_REGEX = r"^\d+\.\d+\s"
+
+    BOQ_PRICING_LOG_LEVEL = "WARNING"
+    BOQ_PRICING_UNMATCHED_SOURCE = "unmatched"
+    BOQ_PRICING_MATCHED_SOURCE = "materials.unit_price"
+    BOQ_PRICING_MONEY_QUANTIZE = "0.01"
+    BOQ_PRICING_TEXT_NORMALIZE_REGEX = r"\s+"
+    BOQ_PRICING_TOKEN_SPLIT_REGEX = r"[^a-z0-9]+"
+    BOQ_PRICING_DIMENSION_REGEX = r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b"
+    BOQ_PRICING_UNIT_ALIASES = {
+        "sqm": "m2",
+        "sqmeter": "m2",
+        "squaremeter": "m2",
+        "sqmetre": "m2",
+        "squaremetre": "m2",
+        "m2": "m2",
+        "m3": "m3",
+        "cubicmeter": "m3",
+        "cubicmetre": "m3",
+        "cbm": "m3",
+        "meter": "m",
+        "metre": "m",
+        "meters": "m",
+        "metres": "m",
+        "inch": "in",
+        "inches": "in",
+        "feet": "ft",
+        "foot": "ft",
+    }
+    BOQ_PRICING_SCORE_UNIT_MATCH = 50
+    BOQ_PRICING_SCORE_UNIT_MISMATCH = -20
+    BOQ_PRICING_SCORE_CATEGORY_MATCH = 60
+    BOQ_PRICING_SCORE_SUBCATEGORY_MATCH = 45
+    BOQ_PRICING_SCORE_CATEGORY_MISMATCH = -60
+    BOQ_PRICING_SCORE_CODE_EXACT = 25
+    BOQ_PRICING_SCORE_CODE_CONTAINS = 10
+    BOQ_PRICING_SCORE_CODE_TEXT_CONTAINS = 5
+    BOQ_PRICING_SCORE_TOKEN_OVERLAP_FACTOR = 12
+    BOQ_PRICING_SCORE_TOKEN_SUBSET = 8
+    BOQ_PRICING_SCORE_DIMENSION_MATCH = 40
+    BOQ_PRICING_SCORE_DIMENSION_MISMATCH = -20
+    BOQ_PRICING_SCORE_UNIT_EXACT_BONUS = 10
+    BOQ_PRICING_CANDIDATE_QUERY = """
+        SELECT
+            material_uuid,
+            sku,
+            name,
+            dimension,
+            description,
+            category,
+            sub_category,
+            unit_of_measurement,
+            unit_price,
+            updated_at
+        FROM materials
+    """
     
 
     # QA report configuration

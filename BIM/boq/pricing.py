@@ -1,0 +1,425 @@
+from __future__ import annotations
+
+import logging
+import re
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from typing import Any, Iterator
+
+from psycopg import Connection
+
+from db.connection import get_connection
+from ..config import Config as cfg
+
+logger = logging.getLogger(__name__)
+logger.setLevel(getattr(logging, cfg.BOQ_PRICING_LOG_LEVEL, logging.WARNING))
+
+
+@dataclass(frozen=True)
+class BOQPricingResult:
+    matched: bool
+    rate: Decimal | None
+    amount: Decimal | None
+    source: str
+    material_uuid: str | None = None
+    candidate: dict[str, Any] | None = None
+
+
+class BOQPricingResolver:
+    def __init__(self, connection: Connection | None = None) -> None:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "__init__",
+            {"connection": type(connection).__name__ if connection is not None else None},
+        )
+        try:
+            self._connection = connection
+            self._candidates_cache: list[dict[str, Any]] | None = None
+        except Exception as error:
+            logger.exception("Failed to initialize BOQPricingResolver: %s", error)
+            raise
+
+    @contextmanager
+    def _use_connection(self) -> Iterator[Connection]:
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_use_connection", {})
+        try:
+            if self._connection is not None:
+                yield self._connection
+                return
+
+            with get_connection() as conn:
+                yield conn
+        except Exception as error:
+            logger.exception("Failed to open BOQ pricing database connection: %s", error)
+            raise
+
+    def _to_decimal(self, value: Any) -> Decimal | None:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_to_decimal",
+            {"value_type": type(value).__name__},
+        )
+        try:
+            if value is None:
+                return None
+            if isinstance(value, Decimal):
+                return value
+            if isinstance(value, (int, float)):
+                return Decimal(str(value))
+            text = str(value).strip()
+            if not text:
+                return None
+            return Decimal(text)
+        except (InvalidOperation, ValueError, TypeError):
+            logger.warning("Could not convert value to Decimal in BOQ pricing: %r", value)
+            return None
+
+    def _normalize_text(self, value: Any) -> str:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_normalize_text",
+            {"value_type": type(value).__name__},
+        )
+        try:
+            if value is None:
+                return ""
+            text = re.sub(cfg.BOQ_PRICING_TEXT_NORMALIZE_REGEX, " ", str(value)).strip().lower()
+            return text
+        except Exception as error:
+            logger.exception("Failed to normalize BOQ pricing text: %s", error)
+            return ""
+
+    def _normalize_unit(self, value: Any) -> str:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_normalize_unit",
+            {"value_type": type(value).__name__},
+        )
+        try:
+            unit = self._normalize_text(value)
+            if not unit:
+                return ""
+
+            unit = unit.replace("²", "2").replace("³", "3")
+            unit = unit.replace("^", "")
+            unit = unit.replace(" ", "")
+            if unit.startswith("1") and len(unit) > 1:
+                unit = unit[1:]
+
+            return cfg.BOQ_PRICING_UNIT_ALIASES.get(unit, unit)
+        except Exception as error:
+            logger.exception("Failed to normalize BOQ pricing unit: %s", error)
+            return ""
+
+    def _tokenize(self, value: Any) -> set[str]:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_tokenize",
+            {"value_type": type(value).__name__},
+        )
+        try:
+            text = self._normalize_text(value)
+            if not text:
+                return set()
+            return {token for token in re.split(cfg.BOQ_PRICING_TOKEN_SPLIT_REGEX, text) if token}
+        except Exception as error:
+            logger.exception("Failed to tokenize BOQ pricing text: %s", error)
+            return set()
+
+    def _extract_dimension_mm_values(self, value: Any) -> set[int]:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_extract_dimension_mm_values",
+            {"value_type": type(value).__name__},
+        )
+        try:
+            text = self._normalize_text(value)
+            if not text:
+                return set()
+
+            values: set[int] = set()
+            for number, unit in re.findall(cfg.BOQ_PRICING_DIMENSION_REGEX, text):
+                scalar = float(number)
+                unit_norm = unit.lower()
+                if unit_norm == "mm":
+                    mm_value = scalar
+                elif unit_norm == "cm":
+                    mm_value = scalar * 10
+                else:
+                    mm_value = scalar * 1000
+                values.add(int(round(mm_value)))
+            return values
+        except Exception as error:
+            logger.exception("Failed to extract BOQ dimensions: %s", error)
+            return set()
+
+    def calculate_amount(self, quantity: Decimal | int | float | str, rate: Decimal | int | float | str) -> Decimal:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "calculate_amount",
+            {"quantity_type": type(quantity).__name__, "rate_type": type(rate).__name__},
+        )
+        try:
+            quantity_decimal = self._to_decimal(quantity)
+            rate_decimal = self._to_decimal(rate)
+            if quantity_decimal is None or rate_decimal is None:
+                raise ValueError("quantity and rate must be numeric values")
+            return (quantity_decimal * rate_decimal).quantize(Decimal(cfg.BOQ_PRICING_MONEY_QUANTIZE), rounding=ROUND_HALF_UP)
+        except Exception as error:
+            logger.exception("Failed to calculate BOQ amount: %s", error)
+            raise
+
+    def _candidate_sort_key(self, candidate: dict[str, Any]) -> tuple[datetime, str]:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_candidate_sort_key",
+            {"candidate_type": type(candidate).__name__},
+        )
+        try:
+            updated_at = candidate.get("updated_at")
+            if not isinstance(updated_at, datetime):
+                updated_at = datetime.min
+            material_uuid = str(candidate.get("material_uuid") or "")
+            return updated_at, material_uuid
+        except Exception as error:
+            logger.exception("Failed to build candidate sort key: %s", error)
+            return datetime.min, ""
+
+    def _score_candidate(
+        self,
+        candidate: dict[str, Any],
+        *,
+        boq_code: str,
+        description: str,
+        unit: str,
+        category: str,
+    ) -> int:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_score_candidate",
+            {
+                "candidate_type": type(candidate).__name__,
+                "boq_code": boq_code,
+                "unit": unit,
+                "category": category,
+            },
+        )
+        try:
+            score = 0
+            candidate_unit = self._normalize_unit(candidate.get("unit_of_measurement"))
+            candidate_category = self._normalize_text(candidate.get("category"))
+            candidate_sub_category = self._normalize_text(candidate.get("sub_category"))
+            candidate_name = self._normalize_text(candidate.get("name"))
+            candidate_description = self._normalize_text(candidate.get("description"))
+            candidate_sku = self._normalize_text(candidate.get("sku"))
+
+            unit_norm = self._normalize_unit(unit)
+            category_norm = self._normalize_text(category)
+            boq_code_norm = self._normalize_text(boq_code)
+            desc_tokens = self._tokenize(description)
+            candidate_tokens = self._tokenize(
+                " ".join(
+                    part
+                    for part in [
+                        candidate_name,
+                        candidate_description,
+                        self._normalize_text(candidate.get("dimension")),
+                        candidate_category,
+                        candidate_sub_category,
+                        candidate_sku,
+                    ]
+                    if part
+                )
+            )
+            description_dims = self._extract_dimension_mm_values(description)
+            candidate_dims = self._extract_dimension_mm_values(
+                " ".join(
+                    part
+                    for part in [
+                        candidate_name,
+                        candidate_description,
+                        self._normalize_text(candidate.get("dimension")),
+                    ]
+                    if part
+                )
+            )
+
+            if unit_norm and candidate_unit == unit_norm:
+                score += cfg.BOQ_PRICING_SCORE_UNIT_MATCH
+            elif unit_norm and candidate_unit and candidate_unit != unit_norm:
+                score += cfg.BOQ_PRICING_SCORE_UNIT_MISMATCH
+
+            if category_norm and candidate_category == category_norm:
+                score += cfg.BOQ_PRICING_SCORE_CATEGORY_MATCH
+            elif category_norm and candidate_sub_category == category_norm:
+                score += cfg.BOQ_PRICING_SCORE_SUBCATEGORY_MATCH
+            elif category_norm:
+                score += cfg.BOQ_PRICING_SCORE_CATEGORY_MISMATCH
+
+            if boq_code_norm:
+                if candidate_sku == boq_code_norm:
+                    score += cfg.BOQ_PRICING_SCORE_CODE_EXACT
+                elif boq_code_norm in candidate_sku:
+                    score += cfg.BOQ_PRICING_SCORE_CODE_CONTAINS
+                elif boq_code_norm in candidate_name or boq_code_norm in candidate_description:
+                    score += cfg.BOQ_PRICING_SCORE_CODE_TEXT_CONTAINS
+
+            if desc_tokens and candidate_tokens:
+                overlap = len(desc_tokens & candidate_tokens)
+                score += overlap * cfg.BOQ_PRICING_SCORE_TOKEN_OVERLAP_FACTOR
+                if desc_tokens.issubset(candidate_tokens):
+                    score += cfg.BOQ_PRICING_SCORE_TOKEN_SUBSET
+
+            if description_dims and candidate_dims:
+                if description_dims & candidate_dims:
+                    score += cfg.BOQ_PRICING_SCORE_DIMENSION_MATCH
+                else:
+                    score += cfg.BOQ_PRICING_SCORE_DIMENSION_MISMATCH
+
+            if unit_norm and candidate_unit and unit_norm == candidate_unit:
+                score += cfg.BOQ_PRICING_SCORE_UNIT_EXACT_BONUS
+
+            return score
+        except Exception as error:
+            logger.exception("Failed to score BOQ pricing candidate: %s", error)
+            return 0
+
+    def _pick_best_candidate(
+        self,
+        candidates: list[dict[str, Any]],
+        *,
+        boq_code: str,
+        description: str,
+        unit: str,
+        category: str,
+    ) -> dict[str, Any] | None:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_pick_best_candidate",
+            {"candidates_count": len(candidates) if isinstance(candidates, list) else None},
+        )
+        try:
+            best_candidate: dict[str, Any] | None = None
+            best_score = 0
+            best_sort_key: tuple[datetime, str] = (datetime.min, "")
+
+            for candidate in candidates or []:
+                if not isinstance(candidate, dict):
+                    continue
+                score = self._score_candidate(
+                    candidate,
+                    boq_code=boq_code,
+                    description=description,
+                    unit=unit,
+                    category=category,
+                )
+                sort_key = self._candidate_sort_key(candidate)
+                if score > best_score or (score == best_score and score > 0 and sort_key > best_sort_key):
+                    best_candidate = candidate
+                    best_score = score
+                    best_sort_key = sort_key
+
+            if best_score <= 0:
+                return None
+            return best_candidate
+        except Exception as error:
+            logger.exception("Failed to select BOQ pricing candidate: %s", error)
+            return None
+
+    def _fetch_candidates(self, conn: Connection) -> list[dict[str, Any]]:
+        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_fetch_candidates", {})
+        try:
+            if self._candidates_cache is not None:
+                return self._candidates_cache
+
+            with conn.cursor() as cur:
+                cur.execute(cfg.BOQ_PRICING_CANDIDATE_QUERY)
+                rows = cur.fetchall()
+            self._candidates_cache = [dict(row) for row in rows]
+            return self._candidates_cache
+        except Exception as error:
+            logger.exception("Failed to fetch BOQ pricing candidates: %s", error)
+            raise
+
+    def lookup_rate_amount(
+        self,
+        *,
+        quantity: Decimal | int | float | str,
+        description: str,
+        unit: str,
+        category: str = "",
+        boq_code: str = "",
+    ) -> BOQPricingResult:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "lookup_rate_amount",
+            {
+                "quantity_type": type(quantity).__name__,
+                "unit": unit,
+                "category": category,
+                "boq_code": boq_code,
+            },
+        )
+        try:
+            quantity_decimal = self._to_decimal(quantity)
+            if quantity_decimal is None:
+                logger.warning("BOQ pricing lookup received a non-numeric quantity: %r", quantity)
+                return BOQPricingResult(False, None, None, cfg.BOQ_PRICING_UNMATCHED_SOURCE)
+
+            try:
+                with self._use_connection() as conn:
+                    candidates = self._fetch_candidates(conn)
+            except Exception as error:
+                logger.warning("BOQ pricing database lookup unavailable; leaving rate and amount blank: %s", error)
+                return BOQPricingResult(False, None, None, cfg.BOQ_PRICING_UNMATCHED_SOURCE)
+
+            best_candidate = self._pick_best_candidate(
+                candidates,
+                boq_code=boq_code,
+                description=description,
+                unit=unit,
+                category=category,
+            )
+            if best_candidate is None:
+                logger.info(
+                    "No BOQ pricing match found for description=%r unit=%r category=%r boq_code=%r",
+                    description,
+                    unit,
+                    category,
+                    boq_code,
+                )
+                return BOQPricingResult(False, None, None, cfg.BOQ_PRICING_UNMATCHED_SOURCE)
+
+            rate = self._to_decimal(best_candidate.get("unit_price"))
+            if rate is None:
+                logger.info(
+                    "Selected BOQ pricing candidate had no unit_price material_uuid=%s",
+                    best_candidate.get("material_uuid"),
+                )
+                return BOQPricingResult(False, None, None, cfg.BOQ_PRICING_UNMATCHED_SOURCE, str(best_candidate.get("material_uuid") or ""), best_candidate)
+
+            amount = self.calculate_amount(quantity_decimal, rate)
+            return BOQPricingResult(
+                True,
+                rate.quantize(Decimal(cfg.BOQ_PRICING_MONEY_QUANTIZE), rounding=ROUND_HALF_UP),
+                amount,
+                cfg.BOQ_PRICING_MATCHED_SOURCE,
+                str(best_candidate.get("material_uuid") or ""),
+                best_candidate,
+            )
+        except Exception as error:
+            logger.exception("Failed to resolve BOQ pricing: %s", error)
+            return BOQPricingResult(False, None, None, cfg.BOQ_PRICING_UNMATCHED_SOURCE)
