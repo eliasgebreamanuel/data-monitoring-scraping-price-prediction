@@ -55,23 +55,10 @@ def _require(name: str, *, allow_empty: bool = False) -> str:
 
 
 def get_conn_kwargs() -> dict[str, Any]:
-    """
-    Build keyword arguments for psycopg.connect().
-    Use DATABASE_URL if set and non-empty; otherwise POSTGRES_* variables (all required).
-    """
     load_env()
-    url = os.environ.get("DATABASE_URL")
-    if url is not None and url.strip():
-        logger.debug("Using DATABASE_URL for PostgreSQL connection.")
-        return {"conninfo": url.strip()}
 
     host = _require("POSTGRES_HOST")
-    port_raw = _require("POSTGRES_PORT")
-    try:
-        port = int(port_raw)
-    except ValueError as exc:
-        raise PostgresConfigError("POSTGRES_PORT must be an integer.") from exc
-
+    port = int(_require("POSTGRES_PORT"))
     dbname = _require("POSTGRES_DB")
     user = _require("POSTGRES_USER")
     password = _require("POSTGRES_PASSWORD", allow_empty=True)
@@ -82,9 +69,8 @@ def get_conn_kwargs() -> dict[str, Any]:
         "dbname": dbname,
         "user": user,
         "password": password,
+        "sslmode": "require",
     }
-
-
 def get_postgres_identity() -> tuple[str, str, str]:
     """
     (user, database, password) for tooling (e.g. apply_schema). Password may be ''.
