@@ -8,7 +8,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from db.connection import get_connection
 
@@ -55,6 +55,11 @@ class BOQReport(Report):
             self.table_body_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
             self.table_body_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
 
+            self.footnote_style = normal.clone("BOQFootnote")
+            self.footnote_style.fontName = cfg.BOQ_TABLE_BODY_FONT_NAME
+            self.footnote_style.fontSize = cfg.QTO_TABLE_FONT_SIZE - 1
+            self.footnote_style.leading = cfg.QTO_TABLE_FONT_SIZE + 1
+
             self.table_section_style = normal.clone("BOQTableSection")
             self.table_section_style.fontName = self.font_name
             self.table_section_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
@@ -90,7 +95,12 @@ class BOQReport(Report):
             return cfg.QA_FONT_FALLBACK_NAME
 
     def _draw_header(self, canvas, doc):
-        logger.info("%s.%s called with args=%s", self.__class__.__name__, "_draw_header", {})
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_draw_header",
+            {"canvas_type": type(canvas).__name__, "doc_type": type(doc).__name__},
+        )
         try:
             page_width, page_height = A4
 
@@ -152,6 +162,23 @@ class BOQReport(Report):
                 labels_y,
                 datetime.now().strftime(cfg.QTO_DATE_FORMAT),
             )
+
+            footer_y = cfg.BOQ_FOOTNOTE_BOX_BOTTOM_MARGIN
+            footer_h = cfg.BOQ_FOOTNOTE_BOX_HEIGHT
+            footer_x = cfg.BOQ_FOOTNOTE_BOX_SIDE_MARGIN
+            footer_w = page_width - (cfg.BOQ_FOOTNOTE_BOX_SIDE_MARGIN * 2)
+
+            canvas.setFillColor(cfg.QA_COLOR_WHITE)
+            canvas.setStrokeColor(cfg.QA_COLOR_GREEN)
+            canvas.rect(footer_x, footer_y, footer_w, footer_h, stroke=1, fill=1)
+
+            canvas.setFillColor(cfg.QA_COLOR_BLACK)
+            canvas.setFont(cfg.BOQ_TABLE_BODY_FONT_NAME, cfg.BOQ_FOOTNOTE_FONT_SIZE)
+            canvas.drawCentredString(
+                page_width / 2,
+                footer_y + (footer_h / 2) - 3,
+                cfg.BOQ_FOOTNOTE_TEXT,
+            )
         except Exception as error:
             logger.exception("Failed to draw BOQ report header: %s", error)
             raise
@@ -167,8 +194,13 @@ class BOQReport(Report):
             if value is None:
                 return default
             return float(value)
-        except (TypeError, ValueError):
-            logger.debug("Failed to convert value to float in BOQ report: %r. Using default=%s", value, default)
+        except (TypeError, ValueError) as error:
+            logger.debug(
+                "Failed to convert value to float in BOQ report: value=%r default=%s error=%s",
+                value,
+                default,
+                error,
+            )
             return default
 
     def _fmt_qty(self, value: float) -> str:
@@ -369,6 +401,57 @@ class BOQReport(Report):
         except Exception as error:
             logger.exception("Failed in _group_description: %s", error)
             raise
+
+    def _extract_thickness_mm_from_text(self, text: str) -> float | None:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_extract_thickness_mm_from_text",
+            {"text_type": type(text).__name__},
+        )
+        try:
+            if not text or not isinstance(text, str):
+                return None
+            match = re.search(r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b", text.lower())
+            if not match:
+                return None
+            value = float(match.group(1))
+            unit = match.group(2)
+            if unit == "mm":
+                return value
+            if unit == "cm":
+                return value * 10
+            return value * 1000
+        except Exception as error:
+            logger.exception("Failed in _extract_thickness_mm_from_text: %s", error)
+            return None
+
+    def _masonry_thickness_mm(self, element: dict) -> float | None:
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_masonry_thickness_mm",
+            {"element_type": type(element).__name__},
+        )
+        try:
+            if not isinstance(element, dict):
+                return None
+
+            description = self._extract_description(element)
+            thickness = self._extract_thickness_mm_from_text(description)
+            if thickness is not None:
+                return thickness
+
+            name = str(element.get(cfg.QTO_KEY_NAME, ""))
+            thickness = self._extract_thickness_mm_from_text(name)
+            if thickness is not None:
+                return thickness
+
+            type_label = self._type_label(element)
+            return self._extract_thickness_mm_from_text(type_label)
+        except Exception as error:
+            logger.exception("Failed in _masonry_thickness_mm: %s", error)
+            return None
 
     def _format_money(self, value) -> str:
         logger.info(
@@ -579,6 +662,116 @@ class BOQReport(Report):
             logger.exception("Failed to build BOQ table: %s", error)
             raise
 
+    def _extract_section_totals(self, rows: list[list[str]]) -> dict[str, dict]:
+        """Extract quantity, rate, and amount totals for each BOQ section."""
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_extract_section_totals",
+            {"rows_count": len(rows) if isinstance(rows, list) else None},
+        )
+        try:
+            section_totals = {}
+            for row in rows:
+                if len(row) >= 6:
+                    code = str(row[0]).strip()
+                    description = str(row[1]).strip()
+                    amount_str = str(row[5]).strip()
+
+                    # Check if this is a data row (not section header, not empty)
+                    if code and code != cfg.BOQ_EMPTY_TEMP_PATH and not re.match(cfg.BOQ_SECTION_TITLE_MAJOR_REGEX, description):
+                        # Match to one of the grouped section prefixes.
+                        for group_code, group_name in cfg.BOQ_SUMMARY_GROUPS:
+                            if code.startswith(f"{group_code}."):
+                                try:
+                                    amount = self._to_float(amount_str, 0.0) if amount_str != cfg.BOQ_EMPTY_TEMP_PATH else 0.0
+
+                                    if group_code not in section_totals:
+                                        section_totals[group_code] = {
+                                            "name": group_name,
+                                            "amount": 0.0,
+                                        }
+
+                                    section_totals[group_code]["amount"] += amount
+                                except (ValueError, TypeError) as convert_error:
+                                    logger.debug("Failed to convert row values: %s", convert_error)
+                                break
+            return section_totals
+        except Exception as error:
+            logger.exception("Failed in _extract_section_totals: %s", error)
+            raise
+
+    def _build_summary_table(self, rows: list[list[str]]) -> Table:
+        """Build a summary table with totals for each section."""
+        logger.info(
+            "%s.%s called with args=%s",
+            self.__class__.__name__,
+            "_build_summary_table",
+            {"rows_count": len(rows) if isinstance(rows, list) else None},
+        )
+        try:
+            section_totals = self._extract_section_totals(rows)
+
+            # Build summary rows in the order defined in config.
+            summary_rows = []
+            total_amount = 0.0
+            display_index = 1
+
+            for group_code, group_name in cfg.BOQ_SUMMARY_GROUPS:
+                if group_code in section_totals:
+                    data = section_totals[group_code]
+                    amount = data["amount"]
+                    summary_rows.append([
+                        str(display_index),
+                        group_name,
+                        f"{amount:.2f}" if amount > 0 else cfg.BOQ_EMPTY_TEMP_PATH,
+                    ])
+                    total_amount += amount
+                    display_index += 1
+
+            summary_rows.append([
+                cfg.BOQ_SUMMARY_TOTAL_LABEL,
+                cfg.BOQ_SUMMARY_TOTAL_DESCRIPTION,
+                f"{total_amount:.2f}" if total_amount > 0 else cfg.BOQ_EMPTY_TEMP_PATH,
+            ])
+
+            # Build table
+            headers = list(cfg.BOQ_SUMMARY_TABLE_HEADERS)
+            wrapped_headers = [self._cell_paragraph(h, self.table_header_style) for h in headers]
+            wrapped_rows = []
+
+            for row_index, row in enumerate(summary_rows):
+                is_total_row = row_index == len(summary_rows) - 1
+                wrapped_row = []
+                for cell in row:
+                    style = self.table_section_style if is_total_row else self.table_body_style
+                    wrapped_row.append(self._cell_paragraph(cell, style))
+                wrapped_rows.append(wrapped_row)
+
+            table = Table(
+                [wrapped_headers] + wrapped_rows,
+                colWidths=list(cfg.BOQ_SUMMARY_TABLE_COL_WIDTHS),
+            )
+            table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), cfg.QA_COLOR_GREEN),
+                        ("TEXTCOLOR", (0, 0), (-1, 0), cfg.QA_COLOR_BLACK),
+                        ("GRID", (0, 0), (-1, -1), cfg.QTO_TABLE_GRID_WIDTH, cfg.QA_COLOR_GRID),
+                        ("FONTSIZE", (0, 0), (-1, -1), cfg.QTO_TABLE_FONT_SIZE),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [cfg.QA_COLOR_WHITE, cfg.QA_COLOR_ALT_ROW]),
+                        ("VALIGN", (0, 0), (-1, -1), cfg.QTO_TABLE_VALIGN),
+                        ("ALIGN", (0, 0), (-1, 0), cfg.BOQ_TABLE_HEADER_ALIGN),
+                        ("ALIGN", (2, 1), (2, -1), cfg.BOQ_TABLE_BODY_ALIGN),
+                    ]
+                )
+            )
+
+            return table
+        except Exception as error:
+            logger.exception("Failed to build summary table: %s", error)
+            raise
+
     def generate_pdf_report(self, data: list) -> bytes:
         logger.info(
             "%s.%s called with args=%s",
@@ -601,7 +794,19 @@ class BOQReport(Report):
                 logger.warning("BOQ pricing database unavailable; building report without rates: %s", pricing_error)
                 rows = self._build_boq_rows(data)
 
+            # Build main BOQ table
             elements = [Spacer(1, cfg.QTO_SPACER_8), self._build_table(rows)]
+
+            # Add summary page
+            summary_title_style = self.styles["Heading2"].clone("SummaryTitle")
+            summary_title_style.fontName = self.font_name
+            summary_title_style.fontSize = cfg.BOQ_SUMMARY_TITLE_FONT_SIZE
+            summary_title_style.spaceAfter = cfg.BOQ_SUMMARY_SPACER_HEIGHT
+
+            elements.append(PageBreak())
+            elements.append(Paragraph(cfg.BOQ_SUMMARY_TITLE, summary_title_style))
+            elements.append(Spacer(1, cfg.BOQ_SUMMARY_SPACER_HEIGHT))
+            elements.append(self._build_summary_table(rows))
 
             doc = SimpleDocTemplate(
                 buffer,

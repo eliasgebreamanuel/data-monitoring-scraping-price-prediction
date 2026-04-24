@@ -29,6 +29,7 @@ class BOQPricingResult:
 
 class BOQPricingResolver:
     def __init__(self, connection: Connection | None = None) -> None:
+        """Initialize resolver with optional shared DB connection and empty candidate cache."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -44,6 +45,7 @@ class BOQPricingResolver:
 
     @contextmanager
     def _use_connection(self) -> Iterator[Connection]:
+        """Yield an existing connection or open a temporary one for pricing lookups."""
         logger.info("%s.%s called with args=%s", self.__class__.__name__, "_use_connection", {})
         try:
             if self._connection is not None:
@@ -57,6 +59,7 @@ class BOQPricingResolver:
             raise
 
     def _to_decimal(self, value: Any) -> Decimal | None:
+        """Convert supported numeric-like values to Decimal."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -74,11 +77,12 @@ class BOQPricingResolver:
             if not text:
                 return None
             return Decimal(text)
-        except (InvalidOperation, ValueError, TypeError):
-            logger.warning("Could not convert value to Decimal in BOQ pricing: %r", value)
+        except (InvalidOperation, ValueError, TypeError) as error:
+            logger.warning("Could not convert value to Decimal in BOQ pricing: value=%r error=%s", value, error)
             return None
 
     def _normalize_text(self, value: Any) -> str:
+        """Normalize text by collapsing whitespace and lowercasing."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -95,6 +99,7 @@ class BOQPricingResolver:
             return ""
 
     def _normalize_unit(self, value: Any) -> str:
+        """Normalize unit expressions to canonical aliases used in matching."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -118,6 +123,7 @@ class BOQPricingResolver:
             return ""
 
     def _tokenize(self, value: Any) -> set[str]:
+        """Split normalized text into comparable tokens for overlap scoring."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -134,6 +140,7 @@ class BOQPricingResolver:
             return set()
 
     def _extract_dimension_mm_values(self, value: Any) -> set[int]:
+        """Extract dimensional values from text and convert them to millimeters."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -162,6 +169,7 @@ class BOQPricingResolver:
             return set()
 
     def calculate_amount(self, quantity: Decimal | int | float | str, rate: Decimal | int | float | str) -> Decimal:
+        """Calculate and money-round quantity multiplied by rate."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -179,6 +187,7 @@ class BOQPricingResolver:
             raise
 
     def _candidate_sort_key(self, candidate: dict[str, Any]) -> tuple[datetime, str]:
+        """Build a deterministic tie-break key using update time and UUID."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -204,6 +213,7 @@ class BOQPricingResolver:
         unit: str,
         category: str,
     ) -> int:
+        """Compute weighted similarity score between BOQ row data and one material candidate."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -216,6 +226,7 @@ class BOQPricingResolver:
             },
         )
         try:
+            # Start from 0 and accumulate weighted points from multiple matching signals.
             score = 0
             candidate_unit = self._normalize_unit(candidate.get("unit_of_measurement"))
             candidate_category = self._normalize_text(candidate.get("category"))
@@ -228,6 +239,7 @@ class BOQPricingResolver:
             category_norm = self._normalize_text(category)
             boq_code_norm = self._normalize_text(boq_code)
             desc_tokens = self._tokenize(description)
+            # Candidate text pool combines semantic fields so token overlap is robust to noisy descriptions.
             candidate_tokens = self._tokenize(
                 " ".join(
                     part
@@ -242,6 +254,7 @@ class BOQPricingResolver:
                     if part
                 )
             )
+            # Dimension extraction improves thickness-sensitive matching (e.g., 200mm vs 120mm).
             description_dims = self._extract_dimension_mm_values(description)
             candidate_dims = self._extract_dimension_mm_values(
                 " ".join(
@@ -260,6 +273,7 @@ class BOQPricingResolver:
             elif unit_norm and candidate_unit and candidate_unit != unit_norm:
                 score += cfg.BOQ_PRICING_SCORE_UNIT_MISMATCH
 
+            # Category and sub-category provide a strong guardrail before token-based scoring.
             if category_norm and candidate_category == category_norm:
                 score += cfg.BOQ_PRICING_SCORE_CATEGORY_MATCH
             elif category_norm and candidate_sub_category == category_norm:
@@ -304,6 +318,7 @@ class BOQPricingResolver:
         unit: str,
         category: str,
     ) -> dict[str, Any] | None:
+        """Return the highest scoring candidate, breaking ties by recency and UUID."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -315,6 +330,7 @@ class BOQPricingResolver:
             best_score = 0
             best_sort_key: tuple[datetime, str] = (datetime.min, "")
 
+            # Select highest score; if tied with positive score, prefer latest updated candidate.
             for candidate in candidates or []:
                 if not isinstance(candidate, dict):
                     continue
@@ -339,8 +355,10 @@ class BOQPricingResolver:
             return None
 
     def _fetch_candidates(self, conn: Connection) -> list[dict[str, Any]]:
+        """Fetch and cache material candidates from the pricing source query."""
         logger.info("%s.%s called with args=%s", self.__class__.__name__, "_fetch_candidates", {})
         try:
+            # Cache candidate rows for this resolver instance to avoid repeated DB scans.
             if self._candidates_cache is not None:
                 return self._candidates_cache
 
@@ -362,6 +380,7 @@ class BOQPricingResolver:
         category: str = "",
         boq_code: str = "",
     ) -> BOQPricingResult:
+        """Resolve best rate and calculated amount for a BOQ line item."""
         logger.info(
             "%s.%s called with args=%s",
             self.__class__.__name__,
@@ -393,6 +412,7 @@ class BOQPricingResolver:
                 unit=unit,
                 category=category,
             )
+            # No positive-score candidate means we intentionally leave rate and amount blank.
             if best_candidate is None:
                 logger.info(
                     "No BOQ pricing match found for description=%r unit=%r category=%r boq_code=%r",

@@ -281,6 +281,11 @@ class Config:
     BOQ_LOG_INFO_BUILD_COMPLETE = "BOQ PDF report generation completed successfully."
     BOQ_LOG_ERROR_GENERATION = "Error generating BOQ PDF report: %s"
     BOQ_LOG_WARNING_BUFFER_CLOSE = "Failed to close BOQ PDF buffer: %s"
+    BOQ_FOOTNOTE_TEXT = "Rates are derived from Regione Lombardia 2025 Prezzario"
+    BOQ_FOOTNOTE_BOX_HEIGHT = 18
+    BOQ_FOOTNOTE_BOX_SIDE_MARGIN = 36
+    BOQ_FOOTNOTE_BOX_BOTTOM_MARGIN = 12
+    BOQ_FOOTNOTE_FONT_SIZE = 8
 
     BOQ_HEADER_TITLE_TEXT = "Bill of Quantities Report"
     BOQ_HEADER_STROKE_WIDTH = 0
@@ -296,18 +301,18 @@ class Config:
     BOQ_SECTION_CONCRETE_TITLE = "1. Concrete Work"
     BOQ_SECTION_COLUMN_TITLE = "1.1 Column"
     BOQ_SECTION_COLUMN_CODE = "1.11"
-    BOQ_SECTION_COLUMN_UNIT = "m3"
+    BOQ_SECTION_COLUMN_UNIT = "m³"
     BOQ_SECTION_COLUMN_DESC_DEFAULT = "Column concrete work"
 
     BOQ_SECTION_SLAB_TITLE = "1.2 Slab"
     BOQ_SECTION_SLAB_CODE = "1.21"
-    BOQ_SECTION_SLAB_UNIT = "m3"
+    BOQ_SECTION_SLAB_UNIT = "m³"
     BOQ_SECTION_SLAB_DESC_DEFAULT = "Slab concrete work"
 
     BOQ_SECTION_MASONRY_TITLE = "2. Masonry works"
     BOQ_SECTION_MASONRY_EXTERNAL_CODE = "2.10"
     BOQ_SECTION_MASONRY_INTERNAL_CODE = "2.20"
-    BOQ_SECTION_MASONRY_UNIT = "m2"
+    BOQ_SECTION_MASONRY_UNIT = "m²"
     BOQ_SECTION_MASONRY_EXTERNAL_DESC_DEFAULT = "External masonry work"
     BOQ_SECTION_MASONRY_INTERNAL_DESC_DEFAULT = "Internal masonry work"
 
@@ -320,6 +325,21 @@ class Config:
     BOQ_TABLE_HEADERS = ("Item No", "Description", "Unit", "QTY", "Rate", "Amount")
     BOQ_TABLE_COL_WIDTHS = (50, 300, 55, 50, 50, 50)
     BOQ_TABLE_REPEAT_ROWS = 1
+
+    # BOQ Summary Page Configuration
+    BOQ_SUMMARY_TITLE = "hSummary"
+    BOQ_SUMMARY_TABLE_HEADERS = ("Item No", "Description", "Total Value")
+    BOQ_SUMMARY_TABLE_COL_WIDTHS = (80, 280, 160)
+    BOQ_SUMMARY_GROUPS = [
+        ("1", "Concrete works"),
+        ("2", "Masonary works"),
+        ("3", "Railing works"),
+    ]
+    BOQ_SUMMARY_TOTAL_LABEL = ""
+    BOQ_SUMMARY_TOTAL_DESCRIPTION = "TOTAL Carried To Summary"
+    BOQ_SUMMARY_SPACER_HEIGHT = 12
+    BOQ_SUMMARY_TITLE_FONT_SIZE = 14
+    BOQ_SUMMARY_TITLE_BOLD = True
     BOQ_TABLE_BODY_FONT_NAME = "Helvetica"
     BOQ_TABLE_BODY_ALIGN = "CENTER"
     BOQ_TABLE_HEADER_ALIGN = "CENTER"
