@@ -1,0 +1,49 @@
+stages:
+  - build
+  - test
+  - deploy
+
+build_job:
+  stage: build
+  script:
+    - echo "Building application..."
+
+test_job:
+  stage: test
+  script:
+    - echo "Running tests..."
+
+deploy_job:
+  stage: deploy
+  image: alpine:latest
+
+  before_script:
+    - apk add --no-cache openssh-client git
+    - eval $(ssh-agent -s)
+    - echo "$ID_RSA" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H $SERVER_IP >> ~/.ssh/known_hosts
+    - chmod 644 ~/.ssh/known_hosts
+
+  script:
+    - |
+      ssh $SERVER_USER@$SERVER_IP "
+        if [ ! -d /var/www/my-app/.git ]; then
+          echo 'Cloning repository...'
+          git clone https://gl.italialifestyle.eu/Abenezer.M/ils_ai_re.git /var/www/my-app
+        fi
+
+        cd /var/www/my-app
+
+        if [ -d .git ]; then
+          git checkout Dev || true
+          git pull origin Dev
+        fi
+
+        npm install || true
+        pm2 restart all || true
+      "
+
+  only:
+    - Dev
