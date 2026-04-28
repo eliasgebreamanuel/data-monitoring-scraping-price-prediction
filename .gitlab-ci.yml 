@@ -31,13 +31,14 @@ deploy_job:
       ssh $SERVER_USER@$SERVER_IP "
         if [ ! -d /var/www/my-app/.git ]; then
           echo 'Cloning repository...'
-          git clone git@gitlab.com:YOUR_REPO.git /var/www/my-app
+          git clone https://gl.italialifestyle.eu/Abenezer.M/ils_ai_re.git /var/www/my-app
         fi
 
         cd /var/www/my-app
 
         if [ -d .git ]; then
-          git pull origin main
+          git checkout Dev || true
+          git pull origin Dev
         fi
 
         npm install || true
@@ -45,4 +46,4 @@ deploy_job:
       "
 
   only:
-    - main
+    - Dev
