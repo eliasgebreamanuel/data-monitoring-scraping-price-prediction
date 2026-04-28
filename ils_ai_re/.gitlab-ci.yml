@@ -19,16 +19,16 @@ test_job:
 
 deploy_job:
   stage: deploy
-  # Note: 'image' is ignored by your 'shell' runner, but we keep it for reference
   image: alpine:latest
 
   before_script:
-    # 1. FIX: Use Debian commands (apt-get) instead of Alpine (apk)
-    - sudo apt-get update -qy && sudo apt-get install -y openssh-client git || true
-    
-    # 2. Setup SSH key for authentication
+    # 1. SKIP apk installation (Git/SSH are already on your server)
     - eval $(ssh-agent -s)
+    
+    # 2. Add the SSH key (Ensure ID_RSA is "Unprotected" in GitLab settings)
     - echo "$ID_RSA" | tr -d '\r' | ssh-add -
+    
+    # 3. Setup known hosts
     - mkdir -p ~/.ssh
     - chmod 700 ~/.ssh
     - ssh-keyscan -H $SERVER_IP >> ~/.ssh/known_hosts
@@ -37,11 +37,11 @@ deploy_job:
   script:
     - |
       ssh $SERVER_USER@$SERVER_IP "
-        # Ensure the target directory exists and has correct permissions
+        # Ensure target folder exists
         sudo mkdir -p /var/www/my-app
         sudo chown -R $SERVER_USER:$SERVER_USER /var/www/my-app
-
-        # Clone using SSH URL (HTTPS will fail because it asks for a password)
+        
+        # FIX: Use SSH URL instead of HTTPS to avoid password prompt
         if [ ! -d /var/www/my-app/.git ]; then
           echo 'Cloning repository...'
           git clone git@gl.italialifestyle.eu:Abenezer.M/ils_ai_re.git /var/www/my-app
@@ -49,16 +49,17 @@ deploy_job:
 
         cd /var/www/my-app
 
-        # Update code
+        # Update the code from Dev branch
         if [ -d .git ]; then
           git fetch origin
           git checkout Dev || git checkout -b Dev origin/Dev
+          git reset --hard origin/Dev
           git pull origin Dev
         fi
 
-        # Optional: Install dependencies and restart services
-        # npm install || true
-        # pm2 restart all || true
+        # Install and restart
+        npm install || true
+        pm2 restart all || true
         
         echo 'Deployment successful!'
       "
