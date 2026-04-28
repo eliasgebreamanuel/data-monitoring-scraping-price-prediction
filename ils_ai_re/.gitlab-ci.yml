@@ -22,37 +22,36 @@ deploy_job:
   image: alpine:latest
 
   before_script:
-    # 1. Start SSH agent
+    # 1. Setup SSH for server login (this part is working)
     - eval $(ssh-agent -s)
-    # 2. Load the Private Key (Ensure this is Unprotected in Settings)
     - echo "$ID_RSA" | tr -d '\r' | ssh-add -
-    # 3. Setup SSH directory
     - mkdir -p ~/.ssh
     - chmod 700 ~/.ssh
-    # 4. Scan the server (Ensure SERVER_IP is Unprotected in Settings)
     - ssh-keyscan -H $SERVER_IP >> ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
 
   script:
     - |
       ssh $SERVER_USER@$SERVER_IP "
-        # Stop script if any command fails
         set -e 
 
-        # 1. Create directory and set permissions using our new sudo access
+        # 1. Create directory and set permissions
         sudo mkdir -p /var/www/my-app
         sudo chown -R $SERVER_USER:$SERVER_USER /var/www/my-app
         
-        # 2. Clone if the folder is empty
+        # 2. Clone using HTTPS + CI_JOB_TOKEN (This avoids the Port 22 timeout)
         if [ ! -d /var/www/my-app/.git ]; then
-          echo 'Cloning repository...'
-          git clone git@gl.italialifestyle.eu:Abenezer.M/ils_ai_re.git /var/www/my-app
+          echo 'Cloning repository via HTTPS...'
+          git clone https://gitlab-ci-token:${CI_JOB_TOKEN}@gl.italialifestyle.eu/Abenezer.M/ils_ai_re.git /var/www/my-app
         fi
 
         cd /var/www/my-app
 
-        # 3. Pull the latest code from the Dev branch
-        echo 'Updating code from Dev branch...'
+        # 3. Pull latest code from Dev branch
+        echo 'Updating code via HTTPS...'
+        # Update the remote URL to ensure it has the current token
+        git remote set-url origin https://gitlab-ci-token:${CI_JOB_TOKEN}@gl.italialifestyle.eu/Abenezer.M/ils_ai_re.git
+        
         git fetch origin
         git checkout Dev || git checkout -b Dev origin/Dev
         git reset --hard origin/Dev
