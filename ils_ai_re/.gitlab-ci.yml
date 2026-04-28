@@ -22,26 +22,28 @@ deploy_job:
   image: alpine:latest
 
   before_script:
-    # 1. SKIP apk installation (Git/SSH are already on your server)
+    # 1. Start SSH agent
     - eval $(ssh-agent -s)
-    
-    # 2. Add the SSH key (Ensure ID_RSA is "Unprotected" in GitLab settings)
+    # 2. Load the Private Key (Ensure this is Unprotected in Settings)
     - echo "$ID_RSA" | tr -d '\r' | ssh-add -
-    
-    # 3. Setup known hosts
+    # 3. Setup SSH directory
     - mkdir -p ~/.ssh
     - chmod 700 ~/.ssh
+    # 4. Scan the server (Ensure SERVER_IP is Unprotected in Settings)
     - ssh-keyscan -H $SERVER_IP >> ~/.ssh/known_hosts
     - chmod 644 ~/.ssh/known_hosts
 
   script:
     - |
       ssh $SERVER_USER@$SERVER_IP "
-        # Ensure target folder exists
+        # Stop script if any command fails
+        set -e 
+
+        # 1. Create directory and set permissions using our new sudo access
         sudo mkdir -p /var/www/my-app
         sudo chown -R $SERVER_USER:$SERVER_USER /var/www/my-app
         
-        # FIX: Use SSH URL instead of HTTPS to avoid password prompt
+        # 2. Clone if the folder is empty
         if [ ! -d /var/www/my-app/.git ]; then
           echo 'Cloning repository...'
           git clone git@gl.italialifestyle.eu:Abenezer.M/ils_ai_re.git /var/www/my-app
@@ -49,19 +51,14 @@ deploy_job:
 
         cd /var/www/my-app
 
-        # Update the code from Dev branch
-        if [ -d .git ]; then
-          git fetch origin
-          git checkout Dev || git checkout -b Dev origin/Dev
-          git reset --hard origin/Dev
-          git pull origin Dev
-        fi
-
-        # Install and restart
-        npm install || true
-        pm2 restart all || true
+        # 3. Pull the latest code from the Dev branch
+        echo 'Updating code from Dev branch...'
+        git fetch origin
+        git checkout Dev || git checkout -b Dev origin/Dev
+        git reset --hard origin/Dev
+        git pull origin Dev
         
-        echo 'Deployment successful!'
+        echo 'DEPLOYMENT SUCCESSFUL!'
       "
 
   only:
