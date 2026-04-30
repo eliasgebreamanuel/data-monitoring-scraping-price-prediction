@@ -1,6 +1,7 @@
 from io import BytesIO
 from datetime import datetime
 import re
+from xml.sax.saxutils import escape
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
@@ -31,6 +32,10 @@ class QTOReport(Report):
             self.font_name = self._register_primary_font()
             self.styles[cfg.QA_STYLE_BODY_TEXT].fontName = self.font_name
             self.styles[cfg.QA_STYLE_HEADING_2].fontName = self.font_name
+            self.table_description_style = self.styles[cfg.QA_STYLE_BODY_TEXT].clone("QTOTableDescription")
+            self.table_description_style.fontName = self.font_name
+            self.table_description_style.fontSize = cfg.QTO_TABLE_FONT_SIZE
+            self.table_description_style.leading = cfg.QTO_TABLE_FONT_SIZE + 2
         except KeyError as error:
             logger.warning("QTO style key missing while applying fonts: %s", error)
         except Exception as error:
@@ -133,8 +138,15 @@ class QTOReport(Report):
             },
         )
         try:
+            table_rows = [list(headers)] + [list(row) for row in rows]
+            for table_row_index, row in enumerate(table_rows):
+                if table_row_index == 0:
+                    continue
+                if len(row) > 1 and isinstance(row[1], str) and row[1]:
+                    row[1] = Paragraph(escape(row[1]), self.table_description_style)
+
             table = Table(
-                [headers] + rows,
+                table_rows,
                 repeatRows=cfg.QTO_TABLE_REPEAT_ROWS,
                 colWidths=col_widths,
             )
@@ -169,7 +181,7 @@ class QTOReport(Report):
             # Bold only major/minor section titles (e.g., "1.1 Column", "2.2 Internal").
             for row_index, row in enumerate(rows, start=1):
                 desc = str(row[1]) if len(row) > 1 else ""
-                if re.match(r"^\d+\.", desc):
+                if re.match(r"^\d+\.(?:\d+)?(?:\s|$)", desc):
                     table.setStyle(
                         TableStyle(
                             [
