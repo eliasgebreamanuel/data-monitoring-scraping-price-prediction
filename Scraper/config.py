@@ -70,6 +70,22 @@ SUPPLIER_WEBSITES = [
             "/us/en/shop/natuzzi-italia/na-decor-mirrors-clocks",
         ],
     },
+    {
+        "name": "kerasan",
+        "base_url": "https://www.kerasan.com",
+        "listing_paths": [
+            "/washbasins/",
+            "/shower-trays/",
+            "/sanitary-ware/",
+            "/bathtubs/",
+            "/bathroom-accessories/",
+            "/taps-bathroom/",
+            "/disabled-bathroom/",
+            "/bathroom-furniture/",
+            "/toiletseat/",
+            "/laundry-furniture/",
+        ],
+    },
 ]
 
 _config_trace_log = logging.getLogger(__name__)
@@ -110,7 +126,6 @@ FLARESOLVERR_MAX_TIMEOUT_MS = 120000
 FLARESOLVERR_HTTP_TIMEOUT_SEC = 150
 CLOUDFLARE_BLOCK_PAGE_MAX_HTML_LEN = 15000
 
-# --- Natuzzi parser (no hardcoded literals in natuzzi_parsers.py) ---
 NATUZZI_URL_PATH_SHOP = "/shop/"
 NATUZZI_URL_PATH_SHOP_BRAND = "/shop/natuzzi-italia/"
 NATUZZI_PATH_SEGMENT_SHOP = "shop"
