@@ -77,6 +77,7 @@ async def report(request: Request, file: UploadFile = File(...)):
             cfg.BOQ_CONTEXT_PROJECT_KEY: _resolve_header(request.headers, cfg.BOQ_REQUEST_HEADER_PROJECT_KEYS, filename_stem),
             cfg.BOQ_CONTEXT_VERSION_KEY: _resolve_header(request.headers, cfg.BOQ_REQUEST_HEADER_VERSION_KEYS, inferred_version),
             cfg.BOQ_CONTEXT_PHASE_KEY: _resolve_header(request.headers, cfg.BOQ_REQUEST_HEADER_PHASE_KEYS, inferred_phase),
+            cfg.BOQ_CONTEXT_COUNTRY_KEY: BIMGetters(ifc_model).get_model_country() or cfg.BOQ_EMPTY_TEMP_PATH,
         }
 
         report = BOQReport(context=report_context)

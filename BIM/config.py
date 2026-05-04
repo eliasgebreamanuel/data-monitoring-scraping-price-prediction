@@ -252,6 +252,7 @@ class Config:
     BOQ_CONTEXT_PROJECT_KEY = "project"
     BOQ_CONTEXT_VERSION_KEY = "version"
     BOQ_CONTEXT_PHASE_KEY = "phase"
+    BOQ_CONTEXT_COUNTRY_KEY = "country"
 
     QTO_CONTEXT_PROJECT_KEY = BOQ_CONTEXT_PROJECT_KEY
     QTO_CONTEXT_VERSION_KEY = BOQ_CONTEXT_VERSION_KEY
@@ -281,7 +282,8 @@ class Config:
     BOQ_LOG_INFO_BUILD_COMPLETE = "BOQ PDF report generation completed successfully."
     BOQ_LOG_ERROR_GENERATION = "Error generating BOQ PDF report: %s"
     BOQ_LOG_WARNING_BUFFER_CLOSE = "Failed to close BOQ PDF buffer: %s"
-    BOQ_FOOTNOTE_TEXT = "Rates are derived from Regione Lombardia 2025 Prezzario"
+    BOQ_FOOTNOTE_TEXT_ITALY = "Rates are derived from Regione Lombardia 2025 Prezzario"
+    BOQ_FOOTNOTE_TEXT_ETHIOPIA = "Rates are derived from 2018 2nd Quarter Construction Works direct cost"
     BOQ_FOOTNOTE_BOX_HEIGHT = 18
     BOQ_FOOTNOTE_BOX_SIDE_MARGIN = 36
     BOQ_FOOTNOTE_BOX_BOTTOM_MARGIN = 12
@@ -327,12 +329,12 @@ class Config:
     BOQ_TABLE_REPEAT_ROWS = 1
 
     # BOQ Summary Page Configuration
-    BOQ_SUMMARY_TITLE = "hSummary"
+    BOQ_SUMMARY_TITLE = "Summary"
     BOQ_SUMMARY_TABLE_HEADERS = ("Item No", "Description", "Total Value")
     BOQ_SUMMARY_TABLE_COL_WIDTHS = (80, 280, 160)
     BOQ_SUMMARY_GROUPS = [
         ("1", "Concrete works"),
-        ("2", "Masonary works"),
+        ("2", "Masonry works"),
         ("3", "Railing works"),
     ]
     BOQ_SUMMARY_TOTAL_LABEL = ""
@@ -395,6 +397,7 @@ class Config:
             description,
             category,
             sub_category,
+            location,
             unit_of_measurement,
             unit_price,
             updated_at

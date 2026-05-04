@@ -107,7 +107,8 @@ class BOQPricingResolver:
             {"value_type": type(value).__name__},
         )
         try:
-            unit = self._normalize_text(value)
+            raw = "" if value is None else str(value)
+            unit = self._normalize_text(raw)
             if not unit:
                 return ""
 
@@ -116,6 +117,15 @@ class BOQPricingResolver:
             unit = unit.replace(" ", "")
             if unit.startswith("1") and len(unit) > 1:
                 unit = unit[1:]
+
+            # Guardrail for mojibake units coming from DB encodings, e.g. "m�" instead of "m³"/"m²".
+            # Use lightweight heuristics based on the raw text.
+            if "�" in raw and "m" in unit:
+                raw_l = raw.lower()
+                if any(token in raw_l for token in ("block", "wall", "masonry")):
+                    unit = "m2"
+                elif "concrete" in raw_l:
+                    unit = "m3"
 
             return cfg.BOQ_PRICING_UNIT_ALIASES.get(unit, unit)
         except Exception as error:
@@ -379,6 +389,7 @@ class BOQPricingResolver:
         unit: str,
         category: str = "",
         boq_code: str = "",
+        country: str = "",
     ) -> BOQPricingResult:
         """Resolve best rate and calculated amount for a BOQ line item."""
         logger.info(
@@ -390,6 +401,7 @@ class BOQPricingResolver:
                 "unit": unit,
                 "category": category,
                 "boq_code": boq_code,
+                "country": country,
             },
         )
         try:
@@ -405,8 +417,38 @@ class BOQPricingResolver:
                 logger.warning("BOQ pricing database lookup unavailable; leaving rate and amount blank: %s", error)
                 return BOQPricingResult(False, None, None, cfg.BOQ_PRICING_UNMATCHED_SOURCE)
 
+            # If a country is provided (from IFC postal address), prefer candidates whose
+            # `materials.location` matches that country. Fallback to all candidates if none match.
+            country_norm = self._normalize_text(country)
+            scoped_candidates = candidates
+            if country_norm:
+                # Step 1: strict match against location text
+                filtered = [
+                    c
+                    for c in (candidates or [])
+                    if isinstance(c, dict) and self._normalize_text(c.get("location")) == country_norm
+                ]
+
+                # Step 2: controlled aliases for known countries to avoid over-broad fuzzy matching.
+                if not filtered:
+                    country_aliases: set[str] = {country_norm}
+                    if "ital" in country_norm:
+                        country_aliases.update({"italy", "italia"})
+                    elif "ethiop" in country_norm:
+                        country_aliases.update({"ethiopia", "ethiopian"})
+
+                    filtered = [
+                        c
+                        for c in (candidates or [])
+                        if isinstance(c, dict)
+                        and any(alias in self._normalize_text(c.get("location")) for alias in country_aliases)
+                    ]
+
+                if filtered:
+                    scoped_candidates = filtered
+
             best_candidate = self._pick_best_candidate(
-                candidates,
+                scoped_candidates,
                 boq_code=boq_code,
                 description=description,
                 unit=unit,

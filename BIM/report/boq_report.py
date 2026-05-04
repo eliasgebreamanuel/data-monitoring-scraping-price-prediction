@@ -172,12 +172,26 @@ class BOQReport(Report):
             canvas.setStrokeColor(cfg.QA_COLOR_GREEN)
             canvas.rect(footer_x, footer_y, footer_w, footer_h, stroke=1, fill=1)
 
+            # Pick footnote text and currency based on report country context.
+            country = str(self.context.get(cfg.BOQ_CONTEXT_COUNTRY_KEY, "") or "").strip()
+            country_norm = country.lower()
+            if "ital" in country_norm:
+                footnote = f"{cfg.BOQ_FOOTNOTE_TEXT_ITALY}"
+            elif "ethiop" in country_norm:
+                footnote = f"{cfg.BOQ_FOOTNOTE_TEXT_ETHIOPIA}"
+            else:
+                # Keep footnote visible even when country is missing.
+                footnote = (
+                    f"{cfg.BOQ_FOOTNOTE_TEXT_ITALY}  | "
+                    f"{cfg.BOQ_FOOTNOTE_TEXT_ETHIOPIA} "
+                )
+
             canvas.setFillColor(cfg.QA_COLOR_BLACK)
             canvas.setFont(cfg.BOQ_TABLE_BODY_FONT_NAME, cfg.BOQ_FOOTNOTE_FONT_SIZE)
             canvas.drawCentredString(
                 page_width / 2,
                 footer_y + (footer_h / 2) - 3,
-                cfg.BOQ_FOOTNOTE_TEXT,
+                footnote,
             )
         except Exception as error:
             logger.exception("Failed to draw BOQ report header: %s", error)
@@ -362,24 +376,26 @@ class BOQReport(Report):
                 if isinstance(pset, dict):
                     value = pset.get(cfg.BOQ_DESCRIPTION_KEY)
                     if value:
-                        return str(value)
+                        return re.sub(r"\bRenforced\b", "Reinforced", str(value), flags=re.IGNORECASE)
 
             # Fallback for elements (e.g., railings) where Description is absent.
             qto = props.get(cfg.QTO_PSET_QTO)
             if isinstance(qto, dict) and qto.get(cfg.QTO_KEY_REFERENCE):
-                return str(qto[cfg.QTO_KEY_REFERENCE]).replace(
+                normalized = str(qto[cfg.QTO_KEY_REFERENCE]).replace(
                     cfg.BOQ_DESCRIPTION_OLD_SEPARATOR,
                     cfg.BOQ_DESCRIPTION_NEW_SEPARATOR,
                 )
+                return re.sub(r"\bRenforced\b", "Reinforced", normalized, flags=re.IGNORECASE)
 
             for _, pset in props.items():
                 if isinstance(pset, dict):
                     value = pset.get(cfg.QTO_KEY_REFERENCE)
                     if value:
-                        return str(value).replace(
+                        normalized = str(value).replace(
                             cfg.BOQ_DESCRIPTION_OLD_SEPARATOR,
                             cfg.BOQ_DESCRIPTION_NEW_SEPARATOR,
                         )
+                        return re.sub(r"\bRenforced\b", "Reinforced", normalized, flags=re.IGNORECASE)
             return cfg.BOQ_EMPTY_TEMP_PATH
         except Exception as error:
             logger.exception("Failed in _extract_description: %s", error)
@@ -461,6 +477,7 @@ class BOQReport(Report):
             {"value_type": type(value).__name__},
         )
         try:
+            # Accept numeric types or Decimal-compatible strings. Country-aware suffix is applied by caller.
             if value is None:
                 return cfg.BOQ_EMPTY_TEMP_PATH
             decimal_value = value if isinstance(value, Decimal) else Decimal(str(value))
@@ -478,13 +495,26 @@ class BOQReport(Report):
         )
         try:
             section_text = str(section or "").lower()
-            if "masonry" in section_text or "masonary" in section_text:
+            if "masonry" in section_text or "masonry" in section_text:
                 return "masonry"
             if "railing" in section_text:
                 return "railing"
             return "concrete"
         except Exception as error:
             logger.exception("Failed to resolve BOQ section category: %s", error)
+            return ""
+
+    def _currency_code_for_country(self, country: str) -> str:
+        try:
+            if not country:
+                return ""
+            norm = str(country).strip().lower()
+            if "ital" in norm:
+                return "EUR"
+            if "ethiop" in norm:
+                return "ETB"
+            return ""
+        except Exception:
             return ""
 
     def _priced_row(
@@ -504,15 +534,26 @@ class BOQReport(Report):
             {"code": code, "unit": unit, "quantity": quantity, "category": category},
         )
         try:
+            country = str(self.context.get(cfg.BOQ_CONTEXT_COUNTRY_KEY, "") or "")
+            currency_code = self._currency_code_for_country(country)
             pricing = resolver.lookup_rate_amount(
                 quantity=quantity,
                 description=description,
                 unit=unit,
                 category=category,
                 boq_code=code,
+                country=country,
             )
-            rate = self._format_money(pricing.rate) if pricing.matched else cfg.BOQ_EMPTY_TEMP_PATH
-            amount = self._format_money(pricing.amount) if pricing.matched else cfg.BOQ_EMPTY_TEMP_PATH
+            if pricing.matched:
+                rate = self._format_money(pricing.rate)
+                amount = self._format_money(pricing.amount)
+                if currency_code:
+                    rate = f"{rate} {currency_code}"
+                    amount = f"{amount} {currency_code}"
+            else:
+                rate = cfg.BOQ_EMPTY_TEMP_PATH
+                amount = cfg.BOQ_EMPTY_TEMP_PATH
+
             return [code, description, unit, self._fmt_qty(quantity), rate, amount]
         except Exception as error:
             logger.exception("Failed to build priced BOQ row: %s", error)
@@ -684,7 +725,12 @@ class BOQReport(Report):
                         for group_code, group_name in cfg.BOQ_SUMMARY_GROUPS:
                             if code.startswith(f"{group_code}."):
                                 try:
-                                    amount = self._to_float(amount_str, 0.0) if amount_str != cfg.BOQ_EMPTY_TEMP_PATH else 0.0
+                                    # Strip any trailing currency codes (e.g. "12769.87 ETB") before conversion.
+                                    numeric_match = re.search(r"([-+]?\d+(?:\.\d+)?)", amount_str)
+                                    if numeric_match:
+                                        amount = float(numeric_match.group(1))
+                                    else:
+                                        amount = 0.0
 
                                     if group_code not in section_totals:
                                         section_totals[group_code] = {
@@ -717,22 +763,31 @@ class BOQReport(Report):
             total_amount = 0.0
             display_index = 1
 
+            # Determine currency code from report context
+            currency_code = self._currency_code_for_country(str(self.context.get(cfg.BOQ_CONTEXT_COUNTRY_KEY, "") or ""))
+
             for group_code, group_name in cfg.BOQ_SUMMARY_GROUPS:
                 if group_code in section_totals:
                     data = section_totals[group_code]
                     amount = data["amount"]
+                    display_amount = f"{amount:.2f}" if amount > 0 else cfg.BOQ_EMPTY_TEMP_PATH
+                    if display_amount and currency_code:
+                        display_amount = f"{display_amount} {currency_code}"
                     summary_rows.append([
                         str(display_index),
                         group_name,
-                        f"{amount:.2f}" if amount > 0 else cfg.BOQ_EMPTY_TEMP_PATH,
+                        display_amount,
                     ])
                     total_amount += amount
                     display_index += 1
 
+            total_display = f"{total_amount:.2f}" if total_amount > 0 else cfg.BOQ_EMPTY_TEMP_PATH
+            if total_display and currency_code:
+                total_display = f"{total_display} {currency_code}"
             summary_rows.append([
                 cfg.BOQ_SUMMARY_TOTAL_LABEL,
                 cfg.BOQ_SUMMARY_TOTAL_DESCRIPTION,
-                f"{total_amount:.2f}" if total_amount > 0 else cfg.BOQ_EMPTY_TEMP_PATH,
+                total_display,
             ])
 
             # Build table

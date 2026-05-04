@@ -17,6 +17,48 @@ class BIMGetters:
         self.IFC_MODEL = model
         self._elements_cache = None
 
+    def get_model_country(self) -> str | None:
+        """
+        Best-effort extraction of the model country from IfcPostalAddress.
+
+        IFC files commonly store this as IfcPostalAddress.Country, e.g.
+        #31=IFCPOSTALADDRESS(...,'Ethiopia');
+        """
+        try:
+            if self.IFC_MODEL is None:
+                logger.warning("Cannot read model country because IFC model is not loaded.")
+                return None
+
+            def _clean(value) -> str | None:
+                if value is None:
+                    return None
+                text = str(value).strip()
+                return text or None
+
+            # Prefer addresses attached to project context (site/building) when available.
+            for site in (self.IFC_MODEL.by_type("IfcSite") or []):
+                address = getattr(site, "SiteAddress", None)
+                country = _clean(getattr(address, "Country", None))
+                if country:
+                    return country
+
+            for building in (self.IFC_MODEL.by_type("IfcBuilding") or []):
+                address = getattr(building, "BuildingAddress", None)
+                country = _clean(getattr(address, "Country", None))
+                if country:
+                    return country
+
+            # Fallback: any IfcPostalAddress entity in the model.
+            for address in (self.IFC_MODEL.by_type("IfcPostalAddress") or []):
+                country = _clean(getattr(address, "Country", None))
+                if country:
+                    return country
+
+            return None
+        except Exception:
+            logger.exception("Error extracting model country from IFC.")
+            return None
+
     def _find_element_by_id(self, element_id):
         """Return the cached element metadata for an element ID or None when not found."""
         try:
