@@ -12,3 +12,6 @@ requests
 psycopg[binary]
 python-dotenv
 psycopg
+passlib
+bcrypt
+PyJWT
