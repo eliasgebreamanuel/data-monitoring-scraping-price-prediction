@@ -3,11 +3,18 @@ from __future__ import annotations
 """FastAPI application bootstrap for the User service."""
 
 import logging
+from pathlib import Path
+import sys
 
 from fastapi import FastAPI
 
-from .utility.logger import configure_logging
-from .routes.router import router as user_router
+if __package__ is None or __package__ == "":
+    sys.path.append(str(Path(__file__).resolve().parent.parent))
+    from User.utility.logger import configure_logging
+    from User.routes.router import router as user_router
+else:
+    from .utility.logger import configure_logging
+    from .routes.router import router as user_router
 
 
 configure_logging("user_service")
