@@ -167,3 +167,29 @@ def update_token(*, user_uuid_val: uuid.UUID, token: str) -> None:
         )
         raise
 
+
+
+def get_user_by_clerk_id(clerk_id: str) -> dict[str, Any] | None:
+    logger.info(
+        "ENTRY class=%s method=%s args=%s",
+        "query_exec",
+        "get_user_by_clerk_id",
+        {"clerk_id": clerk_id},
+    )
+    try:
+        # Use the same pattern as your get_user_by_email function
+        query = 'SELECT * FROM public."User" WHERE clerk_user_id = %s'
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(query, (clerk_id,))
+                row = cur.fetchone()
+        
+        return None if row is None else dict(row)
+    except Exception as exc:
+        logger.exception(
+            "ERROR class=%s method=%s err=%s",
+            "query_exec",
+            "get_user_by_clerk_id",
+            str(exc),
+        )
+        raise

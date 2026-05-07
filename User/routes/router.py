@@ -153,3 +153,52 @@ def register_user(req: RegisterRequest, request: Request) -> dict[str, Any]:
             detail={"error": "internal_error", "message": "Request failed."},
         )
 
+
+
+@router.get("/clerk/{clerk_id}")
+def get_user_by_clerk_id(clerk_id: str) -> dict[str, Any]:
+    logger.info(
+        "ENTRY class=%s method=%s args=%s",
+        "router",
+        "get_user_by_clerk_id",
+        {"clerk_id": clerk_id},
+    )
+    try:
+        user_row = query_exec.get_user_by_clerk_id(clerk_id)
+
+        if not user_row:
+            logger.warning(
+                "WARN class=%s method=%s msg=%s",
+                "router",
+                "get_user_by_clerk_id",
+                f"User with clerk_id {clerk_id} not found",
+            )
+            raise HTTPException(
+                status_code=404, 
+                detail={"error": "not_found", "message": "User not found."}
+            )
+
+        return {
+            "user_uuid": str(user_row["user_uuid"]),
+            "first_name": user_row["first_name"],
+            "last_name": user_row["last_name"],
+            "middle_name": user_row["middle_name"],
+            "email": user_row["email"],
+            "clerk_user_id": user_row["clerk_user_id"],
+            "created_at": user_row.get("created_at"), # Ensure these keys exist in your DB row
+            "is_verified": user_row.get("is_verified", False)
+        }
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(
+            "ERROR class=%s method=%s err=%s",
+            "router",
+            "get_user_by_clerk_id",
+            str(exc),
+        )
+        raise HTTPException(
+            status_code=500,
+            detail={"error": "internal_error", "message": "Request failed."},
+        )
