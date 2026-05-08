@@ -9,7 +9,7 @@ if __name__ == "__main__" and __package__ is None:
 
 from fastapi import FastAPI
 from BIM.qa.route import qa_router
-from .qa.pipeline_route import qa_pipeline_router
+from BIM.qa.pipeline_route import qa_pipeline_router
 from BIM.qto.route import qto_router
 from BIM.boq.route import boq_router
 
