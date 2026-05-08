@@ -252,6 +252,7 @@ class Config:
     BOQ_CONTEXT_PROJECT_KEY = "project"
     BOQ_CONTEXT_VERSION_KEY = "version"
     BOQ_CONTEXT_PHASE_KEY = "phase"
+    BOQ_CONTEXT_COUNTRY_KEY = "country"
 
     QTO_CONTEXT_PROJECT_KEY = BOQ_CONTEXT_PROJECT_KEY
     QTO_CONTEXT_VERSION_KEY = BOQ_CONTEXT_VERSION_KEY
@@ -281,6 +282,12 @@ class Config:
     BOQ_LOG_INFO_BUILD_COMPLETE = "BOQ PDF report generation completed successfully."
     BOQ_LOG_ERROR_GENERATION = "Error generating BOQ PDF report: %s"
     BOQ_LOG_WARNING_BUFFER_CLOSE = "Failed to close BOQ PDF buffer: %s"
+    BOQ_FOOTNOTE_TEXT_ITALY = "Rates are derived from Regione Lombardia 2025 Prezzario"
+    BOQ_FOOTNOTE_TEXT_ETHIOPIA = "Rates are derived from 2018 2nd Quarter Construction Works direct cost"
+    BOQ_FOOTNOTE_BOX_HEIGHT = 18
+    BOQ_FOOTNOTE_BOX_SIDE_MARGIN = 36
+    BOQ_FOOTNOTE_BOX_BOTTOM_MARGIN = 12
+    BOQ_FOOTNOTE_FONT_SIZE = 8
 
     BOQ_HEADER_TITLE_TEXT = "Bill of Quantities Report"
     BOQ_HEADER_STROKE_WIDTH = 0
@@ -296,18 +303,18 @@ class Config:
     BOQ_SECTION_CONCRETE_TITLE = "1. Concrete Work"
     BOQ_SECTION_COLUMN_TITLE = "1.1 Column"
     BOQ_SECTION_COLUMN_CODE = "1.11"
-    BOQ_SECTION_COLUMN_UNIT = "m3"
+    BOQ_SECTION_COLUMN_UNIT = "m³"
     BOQ_SECTION_COLUMN_DESC_DEFAULT = "Column concrete work"
 
     BOQ_SECTION_SLAB_TITLE = "1.2 Slab"
     BOQ_SECTION_SLAB_CODE = "1.21"
-    BOQ_SECTION_SLAB_UNIT = "m3"
+    BOQ_SECTION_SLAB_UNIT = "m³"
     BOQ_SECTION_SLAB_DESC_DEFAULT = "Slab concrete work"
 
     BOQ_SECTION_MASONRY_TITLE = "2. Masonry works"
     BOQ_SECTION_MASONRY_EXTERNAL_CODE = "2.10"
     BOQ_SECTION_MASONRY_INTERNAL_CODE = "2.20"
-    BOQ_SECTION_MASONRY_UNIT = "m2"
+    BOQ_SECTION_MASONRY_UNIT = "m²"
     BOQ_SECTION_MASONRY_EXTERNAL_DESC_DEFAULT = "External masonry work"
     BOQ_SECTION_MASONRY_INTERNAL_DESC_DEFAULT = "Internal masonry work"
 
@@ -320,11 +327,82 @@ class Config:
     BOQ_TABLE_HEADERS = ("Item No", "Description", "Unit", "QTY", "Rate", "Amount")
     BOQ_TABLE_COL_WIDTHS = (50, 300, 55, 50, 50, 50)
     BOQ_TABLE_REPEAT_ROWS = 1
+
+    # BOQ Summary Page Configuration
+    BOQ_SUMMARY_TITLE = "Summary"
+    BOQ_SUMMARY_TABLE_HEADERS = ("Item No", "Description", "Total Value")
+    BOQ_SUMMARY_TABLE_COL_WIDTHS = (80, 280, 160)
+    BOQ_SUMMARY_GROUPS = [
+        ("1", "Concrete works"),
+        ("2", "Masonry works"),
+        ("3", "Railing works"),
+    ]
+    BOQ_SUMMARY_TOTAL_LABEL = ""
+    BOQ_SUMMARY_TOTAL_DESCRIPTION = "TOTAL Carried To Summary"
+    BOQ_SUMMARY_SPACER_HEIGHT = 12
+    BOQ_SUMMARY_TITLE_FONT_SIZE = 14
+    BOQ_SUMMARY_TITLE_BOLD = True
     BOQ_TABLE_BODY_FONT_NAME = "Helvetica"
     BOQ_TABLE_BODY_ALIGN = "CENTER"
     BOQ_TABLE_HEADER_ALIGN = "CENTER"
     BOQ_SECTION_TITLE_MAJOR_REGEX = r"^\d+\.\s"
     BOQ_SECTION_TITLE_MINOR_REGEX = r"^\d+\.\d+\s"
+
+    BOQ_PRICING_LOG_LEVEL = "WARNING"
+    BOQ_PRICING_UNMATCHED_SOURCE = "unmatched"
+    BOQ_PRICING_MATCHED_SOURCE = "materials.unit_price"
+    BOQ_PRICING_MONEY_QUANTIZE = "0.01"
+    BOQ_PRICING_TEXT_NORMALIZE_REGEX = r"\s+"
+    BOQ_PRICING_TOKEN_SPLIT_REGEX = r"[^a-z0-9]+"
+    BOQ_PRICING_DIMENSION_REGEX = r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b"
+    BOQ_PRICING_UNIT_ALIASES = {
+        "sqm": "m2",
+        "sqmeter": "m2",
+        "squaremeter": "m2",
+        "sqmetre": "m2",
+        "squaremetre": "m2",
+        "m2": "m2",
+        "m3": "m3",
+        "cubicmeter": "m3",
+        "cubicmetre": "m3",
+        "cbm": "m3",
+        "meter": "m",
+        "metre": "m",
+        "meters": "m",
+        "metres": "m",
+        "inch": "in",
+        "inches": "in",
+        "feet": "ft",
+        "foot": "ft",
+    }
+    BOQ_PRICING_SCORE_UNIT_MATCH = 50
+    BOQ_PRICING_SCORE_UNIT_MISMATCH = -20
+    BOQ_PRICING_SCORE_CATEGORY_MATCH = 60
+    BOQ_PRICING_SCORE_SUBCATEGORY_MATCH = 45
+    BOQ_PRICING_SCORE_CATEGORY_MISMATCH = -60
+    BOQ_PRICING_SCORE_CODE_EXACT = 25
+    BOQ_PRICING_SCORE_CODE_CONTAINS = 10
+    BOQ_PRICING_SCORE_CODE_TEXT_CONTAINS = 5
+    BOQ_PRICING_SCORE_TOKEN_OVERLAP_FACTOR = 12
+    BOQ_PRICING_SCORE_TOKEN_SUBSET = 8
+    BOQ_PRICING_SCORE_DIMENSION_MATCH = 40
+    BOQ_PRICING_SCORE_DIMENSION_MISMATCH = -20
+    BOQ_PRICING_SCORE_UNIT_EXACT_BONUS = 10
+    BOQ_PRICING_CANDIDATE_QUERY = """
+        SELECT
+            material_uuid,
+            sku,
+            name,
+            dimension,
+            description,
+            category,
+            sub_category,
+            location,
+            unit_of_measurement,
+            unit_price,
+            updated_at
+        FROM materials
+    """
     
 
     # QA report configuration

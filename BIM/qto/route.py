@@ -60,7 +60,15 @@ async def report(request: Request, file: UploadFile = File(...)):
         uploaded_filename = file.filename or ""
         filename_stem = os.path.splitext(uploaded_filename)[0]
         filename_parts = filename_stem.split(cfg.BOQ_FILENAME_SEPARATOR) if filename_stem else []
-        inferred_phase = filename_parts[1] if len(filename_parts) > 1 else ""
+        inferred_phase = ""
+        for part in filename_parts:
+            normalized_part = str(part).strip().upper()
+            if normalized_part in cfg.IFC_PHASES:
+                inferred_phase = normalized_part
+                break
+
+        if not inferred_phase and len(filename_parts) > 1:
+            inferred_phase = str(filename_parts[1]).strip().upper()
         inferred_version = cfg.BOQ_EMPTY_TEMP_PATH
         for part in reversed(filename_parts):
             if part.lower().startswith(cfg.BOQ_VERSION_PREFIX) and part[1:].replace(cfg.BOQ_VERSION_DECIMAL_SEPARATOR, cfg.BOQ_EMPTY_TEMP_PATH).isdigit():

@@ -58,7 +58,15 @@ async def report(request: Request, file: UploadFile = File(...)):
         uploaded_filename = file.filename or cfg.BOQ_EMPTY_TEMP_PATH
         filename_stem = os.path.splitext(uploaded_filename)[0]
         filename_parts = filename_stem.split(cfg.BOQ_FILENAME_SEPARATOR) if filename_stem else []
-        inferred_phase = filename_parts[1] if len(filename_parts) > 1 else ""
+        inferred_phase = ""
+        for part in filename_parts:
+            normalized_part = str(part).strip().upper()
+            if normalized_part in cfg.IFC_PHASES:
+                inferred_phase = normalized_part
+                break
+
+        if not inferred_phase and len(filename_parts) > 1:
+            inferred_phase = str(filename_parts[1]).strip().upper()
         inferred_version = cfg.BOQ_EMPTY_TEMP_PATH
         for part in reversed(filename_parts):
             if part.lower().startswith(cfg.BOQ_VERSION_PREFIX) and part[1:].replace(cfg.BOQ_VERSION_DECIMAL_SEPARATOR, cfg.BOQ_EMPTY_TEMP_PATH).isdigit():
@@ -69,6 +77,7 @@ async def report(request: Request, file: UploadFile = File(...)):
             cfg.BOQ_CONTEXT_PROJECT_KEY: _resolve_header(request.headers, cfg.BOQ_REQUEST_HEADER_PROJECT_KEYS, filename_stem),
             cfg.BOQ_CONTEXT_VERSION_KEY: _resolve_header(request.headers, cfg.BOQ_REQUEST_HEADER_VERSION_KEYS, inferred_version),
             cfg.BOQ_CONTEXT_PHASE_KEY: _resolve_header(request.headers, cfg.BOQ_REQUEST_HEADER_PHASE_KEYS, inferred_phase),
+            cfg.BOQ_CONTEXT_COUNTRY_KEY: BIMGetters(ifc_model).get_model_country() or cfg.BOQ_EMPTY_TEMP_PATH,
         }
 
         report = BOQReport(context=report_context)

@@ -1,7 +1,16 @@
+import sys
+from pathlib import Path
+
+# Allow running this module as a script (python BIM/main.py)
+# by adding the project root to sys.path when executed directly.
+if __name__ == "__main__" and __package__ is None:
+    root = Path(__file__).resolve().parent.parent
+    sys.path.insert(0, str(root))
+
 from fastapi import FastAPI
-from .qa.route import qa_router
-from .qto.route import qto_router
-from .boq.route import boq_router
+from BIM.qa.route import qa_router
+from BIM.qto.route import qto_router
+from BIM.boq.route import boq_router
 
 
 app = FastAPI(title="BIM API", version="0.1.0")
