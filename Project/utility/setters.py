@@ -2,7 +2,7 @@ import logging
 from database.connection import get_connection
 from uuid import UUID
 from logger import get_logger
-
+import httpx
 logger = get_logger(__name__)
 
 class ProjectSetterError(RuntimeError):

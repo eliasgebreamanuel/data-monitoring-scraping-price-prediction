@@ -20,11 +20,13 @@ class Product:
     description: str
     dimension: str
     unit_price: str
-    material_images: list[str]  # one or more image URLs
+    material_images: list[str]
     material_url: str
     sku: str
     category: str
     sub_category: str
+    manufacturer: str
+    designer: str
 
     @trace_calls(_log, entry_level=logging.DEBUG)
     def is_complete(self) -> bool:
@@ -46,4 +48,6 @@ class Product:
             "sku": self.sku,
             "category": self.category,
             "sub_category": self.sub_category,
+             "manufacturer": self.manufacturer,
+            "designer": self.designer
         }
