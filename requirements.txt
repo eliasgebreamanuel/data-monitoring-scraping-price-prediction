@@ -12,6 +12,13 @@ requests
 psycopg[binary]
 python-dotenv
 psycopg
+<<<<<<< HEAD
 passlib
 bcrypt
 PyJWT
+psycopg2
+=======
+psycopg2
+requests
+httpx
+>>>>>>> c81540f (feat: updates to project microservice and scraper)
