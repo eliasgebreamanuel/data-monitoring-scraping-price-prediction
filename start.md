@@ -72,3 +72,17 @@ python3 -m pytest Coohom/test/test_coohom_client.py -v
 | **Coohom** | Configure `Coohom/.env`, then `uvicorn Coohom.main:app --reload --port 8001` (second terminal; pick a free port if `8001` is taken) |
 
 For database-backed tests across services, see `README.md` (“Running the database CRUD tests”).
+
+## User microservice (HTTP API)
+
+The User service is a **FastAPI** app (same pattern as BIM/Coohom). Run it from the repo root so the `ils_ai_re.User` package resolves.
+
+```bash
+cd "/path/to/Wave 1"
+source .venv/bin/activate
+uvicorn User.main:app --reload --host 0.0.0.0 --port 8003
+```
+
+- **Health check:** [http://127.0.0.1:8010/health](http://127.0.0.1:8010/health)
+- **Interactive API docs:** [http://127.0.0.1:8010/docs](http://127.0.0.1:8010/docs)
+- Registration endpoint: `POST /user/register`
