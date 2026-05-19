@@ -1,8 +1,8 @@
-
 from pydantic import BaseModel, Field, field_validator
 from uuid import UUID
 from datetime import datetime, date
 from typing import Optional, List, Generic, TypeVar, Any
+
 try:
     from psycopg2._range import NumericRange
 except ImportError:
@@ -41,11 +41,11 @@ class ProjectBase(BaseModel):
     start_date: date
     completion_date: date
     final_occupancy_date: Optional[date] = None
-    interior_model_id: Optional[str] = Field(None, alias="Interior model ID")
     
-    # UPDATED: Use the specific PermitNumber model and Any for flexible output
+    # 🔥 FIXED: Removed the Alias since DB is now snake_case
+    interior_model_id: Optional[str] = None
+    
     permit_numbers: Any = []      
-    
     contract_types: Optional[str] = None 
     bim_model: Any = []  
     milestones: Any = []
@@ -60,7 +60,6 @@ class ProjectBase(BaseModel):
         return v
 
     class Config:
-        populate_by_name = True 
         from_attributes = True
 
 class ProjectCreate(ProjectBase):
@@ -71,12 +70,40 @@ class ProjectCreate(ProjectBase):
 class ProjectUpdate(BaseModel):
     project_name: Optional[str] = None
     site_address: Optional[str] = None
-    project_status: Optional[str] = None
+    project_type: Optional[str] = None
+    scope_of_work: Optional[str] = None
     hard_costs: Optional[Any] = None
     soft_costs: Optional[Any] = None
+    project_status: Optional[str] = None
+    city: Optional[str] = None
+    country: Optional[str] = None
+    start_date: Optional[date] = None
+    completion_date: Optional[date] = None
+    final_occupancy_date: Optional[date] = None
+    interior_model_id: Optional[str] = None
+    permit_numbers: Optional[List[PermitNumber]] = None
+    milestones: Optional[List[Milestone]] = None
+    contract_types: Optional[str] = None
 
 class ProjectResponse(ProjectBase):
     project_uuid: UUID
     owner_uuid: UUID
     created_at: datetime
     updated_at: datetime
+class ProjectUpdate(BaseModel):
+    project_name: Optional[str] = None
+    site_address: Optional[str] = None
+    project_type: Optional[str] = None
+    scope_of_work: Optional[str] = None
+    hard_costs: Optional[Any] = None
+    soft_costs: Optional[Any] = None
+    project_status: Optional[str] = None
+    city: Optional[str] = None
+    country: Optional[str] = None
+    start_date: Optional[date] = None
+    completion_date: Optional[date] = None
+    final_occupancy_date: Optional[date] = None
+    interior_model_id: Optional[str] = None
+    permit_numbers: Optional[List[Any]] = None
+    milestones: Optional[List[Any]] = None
+    contract_types: Optional[str] = None
