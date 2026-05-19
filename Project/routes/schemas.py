@@ -1,62 +1,12 @@
-# from pydantic import BaseModel, Field
-# from uuid import UUID
-# from datetime import datetime, date
-# from typing import Optional, List, Generic, TypeVar
 
-# T = TypeVar("T")
-
-# class StandardResponse(BaseModel, Generic[T]):
-#     success: bool
-#     message: str
-#     data: Optional[T] = None
-#     error: Optional[str] = None
-
-
-# class ProjectBase(BaseModel):
-#     project_name: str
-#     address: str
-#     project_type: str
-#     scope_of_work: str
-#     hard_costs: float
-#     soft_costs: float
-#     permit_numbers: List[str] = Field(...)
-#     contract_type: str
-#     start_date: date
-#     milestones_title: str
-#     milestone_description: str
-#     milestone_start_date: date
-#     milestone_end_date: date
-#     completion_date: date
-#     final_occupancy_date: date
-#     # owner_uuid: UUID
-#     clerk_user_id: str
-#     currency: str
-#     project_status: str
-
-
-# class ProjectCreate(ProjectBase):
-#     pass
-
-
-# class ProjectUpdate(BaseModel):
-#     project_name: Optional[str] = None
-#     soft_costs: Optional[float] = None
-#     hard_costs: Optional[float] = None
-#     project_status: Optional[str] = None
-
-
-# class ProjectResponse(ProjectBase):
-#     project_uuid: UUID
-#     created_at: datetime
-#     updated_at: datetime
-
-#     class Config:
-#         from_attributes = True
-
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from uuid import UUID
 from datetime import datetime, date
-from typing import Optional, List, Generic, TypeVar
+from typing import Optional, List, Generic, TypeVar, Any
+try:
+    from psycopg2._range import NumericRange
+except ImportError:
+    NumericRange = None
 
 T = TypeVar("T")
 
@@ -66,53 +16,67 @@ class StandardResponse(BaseModel, Generic[T]):
     data: Optional[T] = None
     error: Optional[str] = None
 
-# This contains fields common to everything
-class ProjectBase(BaseModel):
-    project_name: str
-    address: str
-    project_type: str
-    scope_of_work: str
-    hard_costs: float
-    soft_costs: float
-    permit_numbers: List[str]
-    contract_type: str
-    start_date: date
-    milestones_title: str
-    milestone_description: str
-    milestone_start_date: date
-    milestone_end_date: date
-    completion_date: date
-    final_occupancy_date: date
-    currency: str
-    project_status: str
+class PermitNumber(BaseModel):
+    permit_type: str
+    id: str
+    pdf: Optional[str] = None
 
-# This is what the Frontend SENDS to create a project
-class ProjectCreate(ProjectBase):
-    clerk_user_id: str  # Only used during creation
-class ProjectUpdate(BaseModel):
-    project_name: Optional[str] = None
-    address: Optional[str] = None
-    project_type: Optional[str] = None
-    scope_of_work: Optional[str] = None
-    hard_costs: Optional[float] = None
-    soft_costs: Optional[float] = None
-    permit_numbers: Optional[List[str]] = None
-    contract_type: Optional[str] = None
-    start_date: Optional[date] = None
-    milestones_title: Optional[str] = None
+class Milestone(BaseModel):
+    milestone_title: str
     milestone_description: Optional[str] = None
     milestone_start_date: Optional[date] = None
     milestone_end_date: Optional[date] = None
-    completion_date: Optional[date] = None
+
+class ProjectBase(BaseModel):
+    project_name: str
+    site_address: str 
+    project_type: str
+    scope_of_work: str
+    hard_costs: Any  
+    soft_costs: Any  
+    currency: str
+    project_status: str
+    city: str
+    country: str
+    start_date: date
+    completion_date: date
     final_occupancy_date: Optional[date] = None
-    currency: Optional[str] = None
-    project_status: Optional[str] = None
-# This is what the Backend SENDS BACK to the frontend
-class ProjectResponse(ProjectBase):
-    project_uuid: UUID
-    owner_uuid: UUID    # The DB has this, NOT clerk_user_id
-    created_at: datetime
-    updated_at: datetime
+    interior_model_id: Optional[str] = Field(None, alias="Interior model ID")
+    
+    # UPDATED: Use the specific PermitNumber model and Any for flexible output
+    permit_numbers: Any = []      
+    
+    contract_types: Optional[str] = None 
+    bim_model: Any = []  
+    milestones: Any = []
+
+    @field_validator('hard_costs', 'soft_costs', 'permit_numbers', 'bim_model', 'milestones', mode='before')
+    @classmethod
+    def validate_postgres_types(cls, v):
+        if NumericRange and isinstance(v, NumericRange):
+            return f"[{v.lower}, {v.upper}]"
+        if isinstance(v, str) and v == '{}':
+            return []
+        return v
 
     class Config:
+        populate_by_name = True 
         from_attributes = True
+
+class ProjectCreate(ProjectBase):
+    permit_numbers: List[PermitNumber] = []
+    milestones: List[Milestone] = []
+    clerk_user_id: str
+
+class ProjectUpdate(BaseModel):
+    project_name: Optional[str] = None
+    site_address: Optional[str] = None
+    project_status: Optional[str] = None
+    hard_costs: Optional[Any] = None
+    soft_costs: Optional[Any] = None
+
+class ProjectResponse(ProjectBase):
+    project_uuid: UUID
+    owner_uuid: UUID
+    created_at: datetime
+    updated_at: datetime
