@@ -1,6 +1,9 @@
 import logging
-from database.connection import get_connection
 from uuid import UUID
+try:
+    from Project.database.connection import get_connection
+except ModuleNotFoundError:
+    from database.connection import get_connection
 
 # Ensure logger is initialized
 logger = logging.getLogger(__name__)

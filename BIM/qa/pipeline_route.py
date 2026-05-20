@@ -3,6 +3,7 @@ import logging
 import os
 import tempfile
 from io import BytesIO
+from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
@@ -10,14 +11,57 @@ from fastapi.responses import Response
 
 from .task_handler import TaskHandler
 from ..config import Config as cfg
+from ..database import ReportsOperations
 from ..report.boq_report import BOQReport
 from ..report.qa_report import QAReport
 from ..report.qto_report import QTOReport
 from ..utility.getters import BIMGetters
+from Project.utility import setters as project_setters
+from utility.minio_client import upload_file_to_minio
 
 
 qa_pipeline_router = APIRouter(prefix="/bim/qa", tags=["QA"])
 logger = logging.getLogger(__name__)
+
+
+def _resolve_project_uuid(request: Request) -> UUID | None:
+    raw = request.headers.get("x-project-uuid") or request.headers.get("x-project")
+    if not raw:
+        return None
+    try:
+        return UUID(raw)
+    except Exception:
+        logger.warning("Invalid project UUID header provided: %s", raw)
+        return None
+
+
+def _upload_to_minio_safe(file_path: str, object_name: str) -> str | None:
+    try:
+        return upload_file_to_minio(file_path, object_name=object_name)
+    except Exception as error:
+        logger.warning("MinIO upload skipped/failed for '%s': %s", object_name, error)
+        return None
+
+
+def _save_report_links(
+    project_uuid: UUID,
+    qa_url: str,
+    qto_url: str | None,
+    boq_url: str | None,
+    metadata_url: str | None = None,
+) -> None:
+    operations = ReportsOperations()
+    payload = {
+        "project_id": project_uuid,
+        "qa": [qa_url] if qa_url else [],
+        "qto": [qto_url] if qto_url else None,
+        "boq": [boq_url] if boq_url else None,
+        # No BOM in this pipeline yet, keep non-null for schema/DB contract.
+        "bom": [],
+        # Reuse consolidation_report column to store optional JSON metadata URL
+        "consolidation_report": [metadata_url] if metadata_url else None,
+    }
+    operations.create_report(**payload)
 
 
 def _normalize_phase_code(raw_phase: str) -> str:
@@ -79,6 +123,53 @@ def _has_failed_qa_checks(qa_data) -> bool:
     except Exception as error:
         logger.exception("Error in _has_failed_qa_checks: %s", error)
         raise
+
+
+def _compute_qa_counts(qa_data) -> dict:
+    """Compute severity counts from QA data.
+
+    Counts are based on failed elements when available, and fallback to failed
+    check count when a check is marked unsuccessful but has an empty data array.
+    Returns counts with keys as uppercase strings (BLOCKER, MAJOR, MINOR, WARNING).
+    """
+    # Use direct uppercase string keys for JSON serialization and frontend parsing
+    counts = {"BLOCKER": 0, "MAJOR": 0, "MINOR": 0, "WARNING": 0}
+    total_failed = 0
+
+    if not isinstance(qa_data, list):
+        logger.warning("_compute_qa_counts: qa_data is not a list, type=%s", type(qa_data).__name__)
+        return {"counts": counts, "total_failed": total_failed}
+
+    for top in qa_data:
+        if not isinstance(top, dict):
+            logger.debug("_compute_qa_counts: skipping non-dict top-level item")
+            continue
+        for severity_label, categories in top.items():
+            severity = str(severity_label).upper()
+            if severity not in counts:
+                logger.debug("_compute_qa_counts: unknown severity label '%s'", severity_label)
+                continue
+            if not isinstance(categories, dict):
+                continue
+
+            for category_name, checks in categories.items():
+                for check in checks or []:
+                    if not isinstance(check, dict):
+                        continue
+
+                    failed_items = len(check.get(cfg.QA_CHECK_DATA_KEY) or [])
+                    is_successful = check.get(cfg.QA_CHECK_IS_SUCCESSFUL_KEY)
+
+                    if failed_items > 0:
+                        counts[severity] += failed_items
+                        total_failed += failed_items
+                    elif is_successful is False:
+                        counts[severity] += 1
+                        total_failed += 1
+
+    logger.info("_compute_qa_counts: BLOCKER=%d, MAJOR=%d, MINOR=%d, WARNING=%d, total=%d",
+                counts["BLOCKER"], counts["MAJOR"], counts["MINOR"], counts["WARNING"], total_failed)
+    return {"counts": counts, "total_failed": total_failed}
 
 
 def _save_report_file(filename: str, pdf_binary: bytes) -> str:
@@ -187,6 +278,7 @@ async def check_and_generate(request: Request, file: UploadFile = File(...)):
             temp_path = tmp.name
 
         uploaded_filename = file.filename or ""
+        project_uuid = _resolve_project_uuid(request)
         report_context = _resolve_report_context(request, uploaded_filename)
 
         task_handler = TaskHandler(ifc_model_path=temp_path)
@@ -203,8 +295,39 @@ async def check_and_generate(request: Request, file: UploadFile = File(...)):
 
         qa_file_path = _save_report_file("qa_report.pdf", qa_pdf_binary)
         generated_paths.append(qa_file_path)
+        uploaded_ifc_url = _upload_to_minio_safe(temp_path, object_name=os.path.basename(temp_path))
+        qa_report_url = _upload_to_minio_safe(qa_file_path, object_name=f"qa_report_{os.path.basename(qa_file_path)}")
+
+        # Compute QA severity counts and upload as JSON metadata so frontend can display counts
+        qa_metadata_url = None
+        try:
+            qa_stats = _compute_qa_counts(qa_data)
+            import json as _json
+            fd_meta, meta_path = tempfile.mkstemp(prefix="qa_meta_", suffix=".json")
+            os.close(fd_meta)
+            with open(meta_path, 'w', encoding='utf-8') as mf:
+                mf.write(_json.dumps(qa_stats))
+            generated_paths.append(meta_path)
+            qa_meta_url = _upload_to_minio_safe(meta_path, object_name=f"qa_meta_{os.path.basename(meta_path)}")
+            if qa_meta_url:
+                qa_metadata_url = qa_meta_url
+        except Exception as meta_err:
+            logger.warning("Failed to generate/upload QA metadata JSON: %s", meta_err)
+
+        # Ensure Project.bim_model always stores the IFC URL when available.
+        if project_uuid and uploaded_ifc_url:
+            try:
+                project_setters.update_project(project_uuid, {"bim_model": uploaded_ifc_url})
+            except Exception as error:
+                logger.warning("Failed to save bim_model URL to project %s: %s", project_uuid, error)
 
         if _has_failed_qa_checks(qa_data):
+            if project_uuid and qa_report_url:
+                try:
+                    _save_report_links(project_uuid, qa_report_url, None, None, qa_metadata_url)
+                except Exception as error:
+                    logger.warning("Failed to persist QA report link for project %s: %s", project_uuid, error)
+
             with open(qa_file_path, "rb") as qa_file:
                 qa_file_binary = qa_file.read()
 
@@ -226,9 +349,29 @@ async def check_and_generate(request: Request, file: UploadFile = File(...)):
         elements = BIMGetters(ifc_model).list_elements_and_print_names()
         if elements is None:
             logger.error("No elements returned for IFC upload at route=%s", route_path)
-            raise HTTPException(
-                status_code=500,
-                detail="Failed to extract elements from IFC model.",
+            # Persist QA report link so the project shows a failed QA validation
+            if project_uuid and qa_report_url:
+                try:
+                    _save_report_links(project_uuid, qa_report_url, None, None, qa_metadata_url)
+                except Exception as error:
+                    logger.warning("Failed to persist QA report link for project %s: %s", project_uuid, error)
+
+            # Return the QA report to the caller and mark failure in response headers
+            with open(qa_file_path, "rb") as qa_file:
+                qa_file_binary = qa_file.read()
+
+            return Response(
+                content=qa_file_binary,
+                media_type="application/pdf",
+                headers={
+                    "Content-Disposition": 'attachment; filename="qa_report.pdf"',
+                    "X-Response-JSON": json.dumps(
+                        {
+                            "message": "Failed to extract elements from IFC model. QA validation flagged as failed.",
+                            "report": "qa_report.pdf",
+                        }
+                    ),
+                },
             )
 
         qto_report = QTOReport(context=report_context)
@@ -246,6 +389,15 @@ async def check_and_generate(request: Request, file: UploadFile = File(...)):
             raise HTTPException(status_code=500, detail="Generated BOQ report is empty.")
         boq_file_path = _save_report_file("boq_report.pdf", boq_pdf_binary)
         generated_paths.append(boq_file_path)
+
+        qto_report_url = _upload_to_minio_safe(qto_file_path, object_name=f"qto_report_{os.path.basename(qto_file_path)}")
+        boq_report_url = _upload_to_minio_safe(boq_file_path, object_name=f"boq_report_{os.path.basename(boq_file_path)}")
+
+        if project_uuid and qa_report_url:
+            try:
+                _save_report_links(project_uuid, qa_report_url, qto_report_url, boq_report_url, qa_metadata_url)
+            except Exception as error:
+                logger.warning("Failed to persist report links for project %s: %s", project_uuid, error)
 
         zip_buffer = BytesIO()
         with ZipFile(zip_buffer, "w", ZIP_DEFLATED) as archive:
