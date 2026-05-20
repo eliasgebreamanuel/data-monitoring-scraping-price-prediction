@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS projects (
 
     currency TEXT NOT NULL,
     project_status TEXT NOT NULL,
+    bim_model TEXT,
 
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()

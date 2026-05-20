@@ -12,6 +12,7 @@ requests
 psycopg[binary]
 python-dotenv
 psycopg
+minio==7.1.0
 psycopg2
 requests
 httpx
