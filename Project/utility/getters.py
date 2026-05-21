@@ -1,7 +1,8 @@
 import logging
-from database.connection import get_connection
 from uuid import UUID
 from psycopg2.extras import RealDictCursor
+
+from db.connection import get_connection
 
 logger = logging.getLogger(__name__)
 

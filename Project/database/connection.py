@@ -5,7 +5,10 @@ import psycopg2
 from psycopg2.extras import RealDictCursor, register_uuid  # 1. Import register_uuid
 from contextlib import contextmanager
 from dotenv import load_dotenv
-from logger import get_logger
+try:
+    from Project.logger import get_logger
+except ModuleNotFoundError:
+    from logger import get_logger
 # 2. Register UUID adapter globally for psycopg2
 register_uuid()
 

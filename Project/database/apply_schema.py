@@ -32,7 +32,10 @@ from .connection import (
     get_postgres_tcp_target,
     load_env,
 )
-from logger import get_logger
+try:
+    from Project.logger import get_logger
+except ModuleNotFoundError:
+    from logger import get_logger
 
 logger = get_logger(__name__)
 

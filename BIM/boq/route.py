@@ -1,5 +1,6 @@
 import os
 import tempfile
+from uuid import UUID
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -8,6 +9,8 @@ from ..config import Config as cfg
 from ..report.boq_report import BOQReport
 from ..utility.getters import BIMGetters
 from ..utility.logger import get_logger
+from utility.minio_client import upload_file_to_minio
+from Project.utility import setters as project_setters
 
 
 boq_router = APIRouter(prefix=cfg.BOQ_ROUTE_PREFIX, tags=[cfg.BOQ_ROUTE_TAG])
@@ -93,6 +96,30 @@ async def report(request: Request, file: UploadFile = File(...)):
         if not pdf_binary:
             logger.error(cfg.BOQ_LOG_ERROR_EMPTY_REPORT, route_path)
             raise HTTPException(status_code=cfg.BOQ_STATUS_INTERNAL_ERROR, detail=cfg.BOQ_EMPTY_REPORT_DETAIL)
+
+        # Attempt to upload the original IFC to MinIO and save URL to project.bim_model
+        try:
+            try:
+                object_name = os.path.basename(temp_path)
+                minio_url = upload_file_to_minio(temp_path, object_name=object_name)
+            except Exception as upload_err:
+                logger.warning("MinIO upload skipped/failed: %s", upload_err)
+                minio_url = None
+
+            # Save URL to project if a project UUID header was provided
+            project_uuid_header = request.headers.get("x-project-uuid") or request.headers.get("x-project")
+            if minio_url and project_uuid_header:
+                try:
+                    proj_uuid = UUID(project_uuid_header)
+                    try:
+                        project_setters.update_project(proj_uuid, {"bim_model": minio_url})
+                    except Exception as db_err:
+                        logger.warning("Failed to save bim_model URL to project %s: %s", proj_uuid, db_err)
+                except Exception:
+                    logger.warning("Invalid project UUID header provided: %s", project_uuid_header)
+        except Exception:
+            # Non-fatal: do not block response if upload/save fails
+            logger.exception("Unexpected error during MinIO upload or project update")
 
         return Response(
             content=pdf_binary,
