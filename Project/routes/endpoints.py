@@ -5,6 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 from typing import List, Callable, TypeVar, Any
+from urllib.request import urlopen, Request
 from fastapi import APIRouter, HTTPException, status, Depends
 from fastapi.responses import JSONResponse
 from uuid import UUID
@@ -12,44 +13,34 @@ from .schemas import ProjectCreate, ProjectUpdate, ProjectResponse, StandardResp
 from .auth import get_current_clerk_id 
 from utility import getters, setters
 from logger import get_logger
+from dotenv import load_dotenv
+
+load_dotenv()
+USER_SERVICE_URL = os.getenv("USER_SERVICE_URL")
+BIM_SERVICE_URL = os.getenv("BIM_SERVICE_URL")
+COOHOM_SERVICE_URL = os.getenv("COOHOM_SERVICE_URL")
+HTTP_TIMEOUT_SECONDS = 30
 
 router = APIRouter(prefix="/projects", tags=["Project Microservice"])
 logger = get_logger(__name__)
 
 T = TypeVar("T")
 
-
-def _fetch_user_uuid(clerk_id: str) -> str:
-        with urlopen(f"{USER_SERVICE_URL}/user/clerk/{clerk_id}") as response:
-                if getattr(response, "status", 200) != 200:
-                        raise HTTPException(status_code=404, detail="User not found in User System")
-
-                payload = json.loads(response.read().decode("utf-8"))
-                user_uuid = payload.get("user_uuid")
-                if not user_uuid:
-                    raise HTTPException(status_code=404, detail="User UUID missing from User System response")
-                return user_uuid
-
 def _run(route_path: str, fn: Callable[..., T], *args: Any, **kwargs: Any):
-    """
-    Standardizes all API responses.
-    Returns StandardResponse format for Success and Error.
-    """
+    """Standardizes all API responses. Returns StandardResponse format."""
     try:
         logger.info("Route %s: Executing operation", route_path)
         result = fn(*args, **kwargs)
-        
+        logger.info("Route %s: Operation successful", route_path)
         return {
             "success": True,
             "message": "Operation successful",
             "data": result,
             "error": None
         }
-
     except (getters.ProjectGetterError, setters.ProjectSetterError) as exc:
         error_msg = str(exc).split('\n')[0] 
         logger.warning("Business logic error at %s: %s", route_path, error_msg)
-        
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={
@@ -59,10 +50,8 @@ def _run(route_path: str, fn: Callable[..., T], *args: Any, **kwargs: Any):
                 "error": error_msg
             }
         )
-
     except Exception as exc:
         logger.error("Unexpected server error at %s: %s", route_path, str(exc), exc_info=True)
-        
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
@@ -75,37 +64,59 @@ def _run(route_path: str, fn: Callable[..., T], *args: Any, **kwargs: Any):
 
 @router.post("/", response_model=StandardResponse[ProjectResponse], status_code=201)
 async def create(project: ProjectCreate, clerk_id: str = Depends(get_current_clerk_id)):
-    """Creates a project using the authenticated Clerk session."""
+    """Creates a project ensuring the owner_uuid is resolved and authorized."""
+    logger.info("POST /projects: Starting project creation for clerk_id: %s", clerk_id)
     project_dict = project.model_dump()
+    logger.info("POST /projects: Project data dumped from schema")
     
     try:
         owner_uuid = getters.get_user_uuid_by_clerk_id(clerk_id)
         project_dict["owner_uuid"] = owner_uuid
+        logger.info("POST /projects: Resolved owner_uuid: %s", owner_uuid)
     except Exception as e:
-        raise HTTPException(status_code=404, detail="User not found in local database")
+        logger.error("POST /projects: Failed to resolve user. Raw error: %s", str(e))
+        raise HTTPException(status_code=404, detail="User not found") # Generic message
     
     project_dict.pop("clerk_user_id", None)
-
     return _run("/projects (POST)", setters.create_project, project_dict)
 
 @router.get("/", response_model=StandardResponse[List[ProjectResponse]])
 async def list_all(clerk_id: str = Depends(get_current_clerk_id), limit: int = 20, offset: int = 0):
-    """Lists only projects belonging to the current user found in token."""
+    """Lists only projects belonging to the current user."""
+    logger.info("GET /projects: Listing projects for clerk_id: %s", clerk_id)
     try:
         owner_uuid = getters.get_user_uuid_by_clerk_id(clerk_id)
+        logger.info("GET /projects: Resolved owner_uuid: %s", owner_uuid)
         return _run("/projects (GET LIST)", getters.list_all_projects, owner_uuid, limit, offset)
     except Exception as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        logger.error("GET /projects: Failed to list projects. Raw error: %s", str(e))
+        raise HTTPException(status_code=404, detail="User not found") # Generic message
 
 @router.get("/{project_uuid}", response_model=StandardResponse[ProjectResponse])
 async def get_one(project_uuid: UUID, clerk_id: str = Depends(get_current_clerk_id)):
-    """Fetch details of a single project."""
-    return _run(f"/projects/{project_uuid} (GET)", getters.get_project_details, project_uuid)
+    """Fetch details of a single project with ownership check."""
+    logger.info("GET /projects/%s: Fetching for clerk_id: %s", project_uuid, clerk_id)
+    try:
+        owner_uuid = getters.get_user_uuid_by_clerk_id(clerk_id)
+        logger.info("GET /projects/%s: Resolved owner_uuid: %s", project_uuid, owner_uuid)
+        return _run(f"/projects/{project_uuid} (GET)", getters.get_project_details, project_uuid, owner_uuid)
+    except Exception as e:
+        logger.error("GET /projects/%s: Error. Raw: %s", project_uuid, str(e))
+        raise HTTPException(status_code=404, detail="Project not found")
 
 @router.put("/{project_uuid}", response_model=StandardResponse[ProjectResponse])
 async def update(project_uuid: UUID, data: ProjectUpdate, clerk_id: str = Depends(get_current_clerk_id)):
-    """Update an existing project."""
-    return _run(f"/projects/{project_uuid} (PUT)", setters.update_project, project_uuid, data.model_dump(exclude_unset=True))
+    """Update an existing project with ownership check."""
+    logger.info("PUT /projects/%s: Update request from clerk_id: %s", project_uuid, clerk_id)
+    try:
+        owner_uuid = getters.get_user_uuid_by_clerk_id(clerk_id)
+        logger.info("PUT /projects/%s: Resolved owner_uuid: %s", project_uuid, owner_uuid)
+        update_data = data.model_dump(exclude_unset=True)
+        logger.info("PUT /projects/%s: Update data prepared", project_uuid)
+        return _run(f"/projects/{project_uuid} (PUT)", setters.update_project, project_uuid, owner_uuid, update_data)
+    except Exception as e:
+        logger.error("PUT /projects/%s: Error. Raw: %s", project_uuid, str(e))
+        raise HTTPException(status_code=404, detail="Update failed")
 
 
 @router.post("/{project_uuid}/interior-data-pack")
