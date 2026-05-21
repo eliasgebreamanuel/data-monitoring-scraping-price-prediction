@@ -41,10 +41,7 @@ class ProjectBase(BaseModel):
     start_date: date
     completion_date: date
     final_occupancy_date: Optional[date] = None
-    
-    # 🔥 FIXED: Removed the Alias since DB is now snake_case
     interior_model_id: Optional[str] = None
-    
     permit_numbers: Any = []      
     contract_types: Optional[str] = None 
     bim_model: Any = []  
